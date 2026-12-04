@@ -1,0 +1,2114 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>一稿过 · 提示词编译器</title>
+<meta name="description" content="把模糊需求编译成高质量提示词：六维体检、三档编译、模型路由与成本测算。全程本地运行，0 API 调用。">
+<style>
+/* =========================================================
+   一稿过 · Prompt Compiler
+   纸张 / 油墨 / 朱砂 —— 一个不吵的工作台
+   ========================================================= */
+
+:root{
+  --paper:#F5F0E6;
+  --paper-2:#FFFCF4;
+  --paper-3:#EFE8DA;
+  --ink:#1A1813;
+  --ink-2:#3C382E;
+  --muted:#665F50;
+  --line:#E0D8C7;
+  --line-strong:#C9BEA8;
+  --accent:#BF3B1B;
+  --accent-soft:#F4E3DA;
+  --green:#2C6A50;
+  --green-soft:#E4EEE7;
+  --ochre:#A96A15;
+  --shadow:0 1px 0 rgba(26,24,19,.03), 0 18px 40px -28px rgba(26,24,19,.45);
+  --serif:"Songti SC","Noto Serif SC","Source Han Serif SC",STSong,"Times New Roman",serif;
+  --sans:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+  --mono:"SF Mono","JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0;background:var(--paper);color:var(--ink);
+  font-family:var(--sans);font-size:15px;line-height:1.65;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+  background-image:
+    radial-gradient(1200px 600px at 12% -10%, rgba(191,59,27,.05), transparent 60%),
+    radial-gradient(900px 500px at 100% 0%, rgba(44,106,80,.045), transparent 55%),
+    linear-gradient(rgba(201,190,168,.16) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(201,190,168,.16) 1px, transparent 1px);
+  background-size:auto,auto,28px 28px,28px 28px;
+}
+::selection{background:var(--accent);color:var(--paper-2)}
+a{color:var(--accent);text-decoration:none;border-bottom:1px solid currentColor}
+button{font-family:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
+
+.wrap{max-width:1400px;margin:0 auto;padding:22px 30px 70px}
+
+/* ---------- 报头 ---------- */
+.masthead{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;padding:6px 0 18px;border-bottom:1px solid var(--ink)}
+.brand{display:flex;align-items:center;gap:16px}
+.stamp{
+  width:54px;height:54px;border:1.5px solid var(--accent);color:var(--accent);
+  display:grid;place-items:center;font-family:var(--serif);font-size:27px;line-height:1;
+  transform:rotate(-3deg);box-shadow:inset 0 0 0 3px var(--paper), inset 0 0 0 4px var(--accent-soft);
+  flex:none;user-select:none;
+}
+h1{font-family:var(--serif);font-size:40px;line-height:1.05;margin:0;letter-spacing:.06em;font-weight:700}
+h1 .en{display:inline-block;margin-left:14px;font-family:var(--mono);font-size:10px;letter-spacing:.22em;color:var(--muted);font-weight:400;vertical-align:6px}
+.tagline{margin:6px 0 0;color:var(--ink-2);font-size:13.5px;letter-spacing:.02em}
+.mast-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+.local-note{font-family:var(--mono);font-size:10px;letter-spacing:.08em;color:var(--muted);border:1px solid var(--line-strong);padding:5px 9px;border-radius:2px}
+
+/* ---------- 指标条 ---------- */
+.metrics{display:grid;grid-template-columns:1.35fr 1fr 1fr 1fr;border-bottom:1px solid var(--line);margin-bottom:26px}
+.metrics>div{padding:16px 20px;border-left:1px solid var(--line);display:flex;align-items:center;gap:14px}
+.metrics>div:first-child{border-left:0;padding-left:2px}
+.metric-label{font-family:var(--mono);font-size:10px;letter-spacing:.14em;color:var(--muted);text-transform:uppercase}
+.metric-value{font-family:var(--serif);font-size:26px;line-height:1.1;font-weight:700;letter-spacing:.01em}
+.metric-value small{font-family:var(--sans);font-size:11px;color:var(--muted);font-weight:400;letter-spacing:0;margin-left:3px}
+.metric-note{font-size:11.5px;color:var(--muted);line-height:1.4;margin-top:2px}
+.ring{width:50px;height:50px;border-radius:50%;flex:none;display:grid;place-items:center;position:relative;
+  background:conic-gradient(var(--ring-color,var(--accent)) calc(var(--p,0) * 1%), var(--line) 0);transition:--p .4s ease}
+.ring::before{content:"";position:absolute;inset:4px;background:var(--paper);border-radius:50%}
+.ring b{position:relative;font-family:var(--serif);font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
+
+/* ---------- 双栏 ---------- */
+.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);gap:34px;align-items:start}
+.pane{min-width:0}
+.pane-output{position:sticky;top:18px;max-height:calc(100vh - 36px);display:flex;flex-direction:column}
+
+/* ---------- 步骤头 ---------- */
+.step-head{display:flex;align-items:baseline;gap:10px;margin:0 0 12px}
+.step-head.first{margin-top:0}
+.step-no{font-family:var(--mono);font-size:10.5px;color:var(--accent);letter-spacing:.12em;border:1px solid var(--accent);padding:1px 5px;border-radius:2px;position:relative;top:-1px}
+h2{font-family:var(--serif);font-size:20px;margin:0;letter-spacing:.03em;font-weight:700}
+.step-hint{font-size:11.5px;color:var(--muted);margin-left:auto}
+
+/* ---------- 表单 ---------- */
+textarea,input[type=text],select{
+  width:100%;background:var(--paper-2);color:var(--ink);
+  border:1px solid var(--line-strong);border-radius:2px;
+  padding:10px 12px;font-family:inherit;font-size:14px;line-height:1.65;
+  transition:border-color .15s, box-shadow .15s;
+}
+textarea{resize:vertical;min-height:44px;display:block}
+textarea:focus,input[type=text]:focus,select:focus{outline:none;border-color:var(--ink);box-shadow:0 0 0 3px rgba(191,59,27,.08)}
+textarea::placeholder,input::placeholder{color:#A9A192}
+select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
+  background-position:calc(100% - 16px) 55%,calc(100% - 11px) 55%;background-size:5px 5px,5px 5px;background-repeat:no-repeat;padding-right:32px}
+#raw{min-height:122px;font-size:14.5px;background:var(--paper-2)}
+.raw-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:8px;flex-wrap:wrap}
+.examples{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.examples .lbl{font-family:var(--mono);font-size:10px;letter-spacing:.1em;color:var(--muted)}
+.counter{font-family:var(--mono);font-size:10.5px;color:var(--muted)}
+
+/* ---------- 按钮 ---------- */
+.btn{
+  appearance:none;border:1px solid var(--ink);background:var(--ink);color:var(--paper-2);
+  padding:8px 14px;font-size:12.5px;letter-spacing:.03em;border-radius:2px;cursor:pointer;
+  transition:transform .12s, background .15s, color .15s, border-color .15s;line-height:1.2;
+}
+.btn:hover{background:#000;transform:translateY(-1px)}
+.btn:active{transform:translateY(0)}
+.btn.ghost{background:transparent;color:var(--ink);border-color:var(--line-strong)}
+.btn.ghost:hover{border-color:var(--ink);background:var(--paper-2)}
+.btn.accent{background:var(--accent);border-color:var(--accent)}
+.btn.accent:hover{background:#A83114}
+.btn.sm{padding:6px 10px;font-size:11.5px}
+.btn.tiny{padding:5px 9px;font-size:11.5px;border-color:var(--line-strong);background:transparent;color:var(--ink-2)}
+.btn.tiny:hover{background:var(--paper-3);border-color:var(--ink)}
+.btn:disabled{opacity:.4;cursor:not-allowed;transform:none}
+.icon-btn{
+  width:38px;height:38px;border:1px solid var(--line-strong);background:var(--paper-2);border-radius:2px;
+  cursor:pointer;font-family:var(--serif);font-size:16px;display:grid;place-items:center;transition:.15s;
+}
+.icon-btn:hover{border-color:var(--ink);background:var(--paper-3)}
+.badge[hidden]{display:none}
+.badge{display:inline-block;min-width:17px;padding:0 4px;border-radius:9px;background:var(--accent);color:var(--paper-2);
+  font-family:var(--mono);font-size:9.5px;line-height:15px;text-align:center;vertical-align:1px}
+
+/* ---------- 体检提示 ---------- */
+.lints{display:grid;gap:7px;margin:12px 0 0}
+.lint{background:var(--paper-2);border:1px solid var(--line);border-left:3px solid var(--line-strong);padding:9px 12px;font-size:12.5px;line-height:1.55}
+.lint[data-level=warn]{border-left-color:var(--ochre)}
+.lint[data-level=error]{border-left-color:var(--accent);background:#FCF4F0}
+.lint[data-level=info]{border-left-color:#9AA7A0}
+.lint b{font-weight:600}
+.lint .words{font-family:var(--mono);font-size:11.5px;color:var(--ochre)}
+.lint .detail{color:var(--ink-2)}
+.lint .fix{color:var(--accent);margin-top:2px}
+.lint .fix::before{content:"→ ";font-family:var(--mono)}
+
+/* ---------- 六维 ---------- */
+.dims{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px;margin-top:6px}
+.dim{background:var(--paper-2);border:1px solid var(--line);padding:13px 14px 12px;position:relative;border-radius:2px;transition:border-color .18s, box-shadow .18s}
+.dim:focus-within{border-color:var(--ink);box-shadow:var(--shadow)}
+.dim[data-span="2"]{grid-column:span 2}
+.dim-top{display:flex;align-items:center;gap:8px;margin-bottom:3px}
+.dim-no{font-family:var(--mono);font-size:9.5px;color:var(--muted);letter-spacing:.08em}
+.dim-name{font-family:var(--serif);font-size:15px;font-weight:700;letter-spacing:.04em}
+.dim-weight{font-family:var(--mono);font-size:9px;color:var(--muted);border:1px solid var(--line);padding:0 4px;border-radius:2px}
+.dim-state{margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--muted)}
+.dim.done .dim-state{color:var(--green)}
+.dim.done .dim-state::before{content:"✓ "}
+.dim.gap{border-color:var(--accent-soft)}
+.dim-hint{font-size:11.5px;color:var(--muted);line-height:1.45;margin:0 0 8px}
+.dim textarea,.dim select{font-size:13.5px;padding:7px 9px;background:var(--paper)}
+.dim textarea{min-height:38px}
+.dim textarea.single{min-height:38px;height:38px;resize:none;overflow:hidden}
+
+/* 快速选项 */
+.quick{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+.quick button{font-size:11px;color:var(--ink-2);background:transparent;border:1px dashed var(--line-strong);padding:3px 7px;border-radius:2px;cursor:pointer;transition:.15s}
+.quick button:hover{border-style:solid;border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.quick .lbl{font-family:var(--mono);font-size:9.5px;color:var(--muted);letter-spacing:.06em;align-self:center;margin-right:2px}
+
+/* 标签编辑器 */
+.tag-editor{border-bottom:1px dashed var(--line-strong);padding-bottom:3px}
+.tags{display:flex;flex-wrap:wrap;gap:5px}
+.tags:not(:empty){margin-bottom:5px}
+.tag{display:inline-flex;align-items:center;gap:5px;background:var(--paper-3);border:1px solid var(--line-strong);
+  font-size:11.5px;padding:2px 6px 2px 8px;border-radius:2px;line-height:1.5;max-width:100%}
+.tag span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tag button{border:0;background:none;color:var(--muted);cursor:pointer;font-size:13px;line-height:1;padding:0 1px}
+.tag button:hover{color:var(--accent)}
+.tag-input{width:100%;border:0!important;background:transparent!important;padding:4px 0!important;font-size:13.5px!important;box-shadow:none!important}
+.tag-input:focus{outline:none!important;box-shadow:none!important}
+
+/* 材料 */
+.material-meta{display:flex;align-items:center;gap:10px;margin-top:6px;font-family:var(--mono);font-size:10.5px;color:var(--muted);flex-wrap:wrap}
+.material-meta .donot{color:var(--accent)}
+.checkbox{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--ink-2);margin-top:8px;cursor:pointer;user-select:none}
+.checkbox input{accent-color:var(--accent);width:14px;height:14px}
+
+/* 高级设置 */
+.advanced{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+.advanced summary{cursor:pointer;font-size:12px;color:var(--muted);list-style:none;display:flex;align-items:center;gap:6px}
+.advanced summary::-webkit-details-marker{display:none}
+.advanced summary::before{content:"+";font-family:var(--mono);color:var(--accent)}
+.advanced[open] summary::before{content:"−"}
+.adv-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:9px;margin-top:11px}
+.field label{display:block;font-family:var(--mono);font-size:9.5px;letter-spacing:.1em;color:var(--muted);margin-bottom:3px;text-transform:uppercase}
+.field.wide{grid-column:span 3}
+.field textarea{min-height:52px;font-size:13px;background:var(--paper-2)}
+.hintline{font-size:11px;color:var(--muted);margin-top:5px}
+
+/* ---------- 输出区 ---------- */
+.out-shell{background:var(--paper-2);border:1px solid var(--line-strong);border-radius:2px;box-shadow:var(--shadow);display:flex;flex-direction:column;max-height:100%;overflow:hidden;min-height:420px}
+.tabs{display:flex;align-items:center;gap:20px;padding:0 18px;border-bottom:1px solid var(--line);flex:none;overflow-x:auto}
+.tab{background:none;border:0;padding:14px 0 11px;font-size:13px;color:var(--muted);cursor:pointer;position:relative;white-space:nowrap}
+.tab:hover{color:var(--ink)}
+.tab.active{color:var(--ink);font-weight:600}
+.tab.active::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--accent)}
+.tab .badge{margin-left:5px}
+.panel{padding:16px 18px 20px;overflow:auto;flex:1;min-height:260px;scrollbar-width:thin}
+.panel.hidden{display:none}
+.panel::-webkit-scrollbar{width:9px}
+.panel::-webkit-scrollbar-thumb{background:var(--line-strong);border-radius:9px;border:2px solid var(--paper-2)}
+
+/* 模式切换 */
+.mode-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px;flex-wrap:wrap}
+.segmented{display:inline-flex;border:1px solid var(--line-strong);border-radius:2px;overflow:hidden}
+.segmented button{background:transparent;border:0;border-right:1px solid var(--line-strong);padding:6px 12px;font-size:12px;cursor:pointer;color:var(--ink-2)}
+.segmented button:last-child{border-right:0}
+.segmented button:hover{background:var(--paper-3)}
+.segmented button.active{background:var(--ink);color:var(--paper-2)}
+.prompt-meta{display:flex;align-items:center;gap:12px;font-family:var(--mono);font-size:10.5px;color:var(--muted)}
+.prompt-meta b{color:var(--ink);font-weight:600}
+.mode-hint{font-size:11px;color:var(--muted);margin-bottom:10px}
+.prompt-tools{display:flex;gap:6px;justify-content:flex-end;position:absolute;top:10px;right:10px;z-index:2;background:linear-gradient(90deg,transparent,var(--paper-2) 30%);padding-left:20px}
+.prompt-card{position:relative;background:var(--paper-2);border:1px solid var(--line)}
+.prompt-view{max-height:min(56vh,600px);overflow:auto;padding:22px 24px 26px;font-size:14px;line-height:1.95;white-space:normal}
+.prompt-view::-webkit-scrollbar{width:9px}
+.prompt-view::-webkit-scrollbar-thumb{background:var(--line-strong);border-radius:9px;border:2px solid var(--paper-2)}
+.ln{white-space:pre-wrap;word-break:break-word}
+.ln.gap{height:8px}
+.ln.h{font-family:var(--serif);font-size:15.5px;font-weight:700;margin:15px 0 2px;color:var(--ink);letter-spacing:.03em}
+.ln.h:first-child{margin-top:0}
+.ln.li,.ln.check{color:var(--ink-2)}
+.ln .mark{color:var(--accent);font-family:var(--mono);font-size:12px;margin-right:2px}
+.ln.check .mark{color:var(--green)}
+.ln.mono{font-family:var(--mono);font-size:12.5px;color:var(--muted)}
+.empty{display:grid;place-items:center;min-height:300px;text-align:center;color:var(--muted);gap:8px;padding:30px}
+.empty .big{font-family:var(--serif);font-size:22px;color:var(--ink-2);letter-spacing:.06em}
+.empty p{margin:0;font-size:12.5px;max-width:30ch;line-height:1.7}
+.empty .glyph{font-family:var(--serif);font-size:44px;color:var(--line-strong);line-height:1}
+
+/* 为什么 */
+.why{margin-top:12px;border-top:1px solid var(--line);padding-top:9px}
+.why summary{cursor:pointer;font-size:12px;color:var(--muted);list-style:none}
+.why summary::-webkit-details-marker{display:none}
+.why summary::before{content:"›";display:inline-block;margin-right:6px;color:var(--accent);transition:transform .2s}
+.why[open] summary::before{transform:rotate(90deg)}
+.why ul{margin:8px 0 0;padding-left:17px;font-size:12px;color:var(--ink-2);line-height:1.7}
+.why li{margin-bottom:4px}
+
+/* 路由 */
+.verdict{background:var(--paper);border:1px solid var(--line);border-left:3px solid var(--green);padding:12px 14px;margin-bottom:14px;font-size:13px;line-height:1.65}
+.verdict .k{font-family:var(--mono);font-size:10px;letter-spacing:.12em;color:var(--green);display:block;margin-bottom:3px}
+.verdict b{font-family:var(--serif);font-size:15px}
+.steps{display:grid;gap:0;margin-bottom:16px}
+.step{display:grid;grid-template-columns:56px 1fr;gap:12px;padding:10px 0;border-bottom:1px dashed var(--line)}
+.step:last-child{border-bottom:0}
+.tier{font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-align:center;padding:3px 0;border:1px solid;align-self:start;border-radius:2px}
+.tier.light{color:var(--green);border-color:#B9D0C3;background:var(--green-soft)}
+.tier.flag{color:var(--paper-2);background:var(--ink);border-color:var(--ink)}
+.step-name{font-size:13px;font-weight:600;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.step-name .budget{font-family:var(--mono);font-size:10px;color:var(--muted);font-weight:400}
+.step-detail{font-size:12px;color:var(--ink-2);margin-top:2px;line-height:1.6}
+.two-phase{background:var(--accent-soft);border:1px solid #E8C7B9;padding:9px 12px;font-size:12px;color:#7A2A13;margin-bottom:16px;line-height:1.6}
+
+/* 成本 */
+.block-title{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:18px 0 8px;border-bottom:1px solid var(--line);padding-bottom:5px}
+.block-title h3{font-family:var(--serif);font-size:15px;margin:0;letter-spacing:.04em}
+.block-title .aside{font-size:10.5px;color:var(--muted);font-family:var(--mono)}
+.cost-controls{display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--ink-2);margin-bottom:10px}
+.cost-controls label{display:flex;align-items:center;gap:6px}
+.cost-controls select{width:auto;padding:4px 26px 4px 8px;font-size:11.5px;background-color:var(--paper)}
+.switch{display:inline-flex;align-items:center;gap:6px;cursor:pointer;user-select:none}
+.switch input{accent-color:var(--accent);width:14px;height:14px}
+.range{display:flex;align-items:center;gap:8px}
+.range input[type=range]{width:100px;accent-color:var(--accent)}
+input[type=range]:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.range output{font-family:var(--mono);font-size:10.5px;color:var(--ink)}
+.cost-table{width:100%;border-collapse:collapse;font-size:12px}
+.cost-table th{font-family:var(--mono);font-size:9.5px;letter-spacing:.08em;color:var(--muted);text-align:right;font-weight:400;padding:0 0 5px;border-bottom:1px solid var(--line)}
+.cost-table th:first-child{text-align:left}
+.cost-table td{padding:8px 0;border-bottom:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums;font-family:var(--mono);font-size:11.5px}
+.cost-table td:first-child{text-align:left;font-family:var(--sans);font-size:12px}
+.cost-table tr.hi td{background:var(--accent-soft)}
+.cost-table td .yuan{font-family:var(--serif);font-size:15px;font-weight:700;color:var(--accent)}
+.cost-table td.save{color:var(--green);font-family:var(--mono);font-size:10.5px}
+.cost-table td .save.over{color:var(--ochre)}
+.bars{display:grid;gap:7px;margin:14px 0 4px}
+.bar-row{display:grid;grid-template-columns:92px 1fr 62px;align-items:center;gap:8px;font-size:11px;color:var(--ink-2)}
+.bar{height:9px;background:var(--paper-3);position:relative;overflow:hidden}
+.bar i{position:absolute;left:0;top:0;bottom:0;background:var(--ink);display:block}
+.bar-row.naive .bar i{background:var(--accent)}
+.bar-row .val{font-family:var(--mono);text-align:right;font-size:10.5px}
+.cost-note{font-size:11px;color:var(--muted);line-height:1.6;margin-top:10px;border-left:2px solid var(--line);padding-left:9px}
+.honest{background:var(--paper);border:1px dashed var(--line-strong);padding:10px 12px;font-size:11.5px;color:var(--ink-2);line-height:1.65;margin-top:14px}
+.honest b{color:var(--ink)}
+
+/* 验收 */
+.checklist{display:grid;gap:0;margin-bottom:16px}
+.check-item{display:flex;gap:9px;align-items:flex-start;padding:9px 0;border-bottom:1px dashed var(--line);font-size:13px;cursor:pointer}
+.check-item:last-child{border-bottom:0}
+.check-item input{margin-top:3px;accent-color:var(--green);width:15px;height:15px;flex:none}
+.check-item.checked span{text-decoration:line-through;color:var(--muted)}
+.retry{display:grid;gap:8px}
+.retry-item{border:1px solid var(--line);background:var(--paper);padding:9px 11px}
+.retry-item .rt{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
+.retry-item .rt b{font-size:12px}
+.retry-item p{margin:0;font-size:12px;color:var(--ink-2);line-height:1.6}
+.principle{font-size:11.5px;color:var(--muted);line-height:1.7;margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
+.principle code{font-family:var(--mono);font-size:10.5px;background:var(--paper-3);padding:1px 4px}
+
+/* 提示词库 */
+.lib-tools{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+.lib-tools input[type=text]{flex:1;min-width:120px;padding:6px 10px;font-size:12.5px;background:var(--paper)}
+.lib-list{display:grid;gap:8px}
+.lib-item{border:1px solid var(--line);background:var(--paper);padding:10px 12px;display:grid;gap:6px}
+.lib-item .lt{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.lib-item .lt b{font-size:13px;font-weight:600;line-height:1.45}
+.lib-item .meta{font-family:var(--mono);font-size:9.5px;color:var(--muted);letter-spacing:.03em;display:flex;gap:10px;flex-wrap:wrap}
+.lib-item .acts{display:flex;gap:5px;flex-wrap:wrap}
+.lib-empty{color:var(--muted);font-size:12.5px;text-align:center;padding:34px 10px;border:1px dashed var(--line-strong);line-height:1.8}
+
+/* 页脚 */
+footer{margin-top:40px;border-top:1px solid var(--line);padding-top:14px;display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;
+  font-family:var(--mono);font-size:10px;letter-spacing:.06em;color:var(--muted)}
+footer .keys{display:flex;gap:14px;flex-wrap:wrap}
+kbd{font-family:var(--mono);font-size:9.5px;border:1px solid var(--line-strong);border-bottom-width:2px;border-radius:2px;padding:0 4px;background:var(--paper-2);color:var(--ink-2)}
+
+/* 对话框 */
+dialog:focus{outline:none}
+dialog{border:1px solid var(--ink);background:var(--paper-2);color:var(--ink);padding:0;max-width:660px;width:calc(100% - 40px);border-radius:2px;box-shadow:0 30px 80px -30px rgba(0,0,0,.5)}
+dialog::backdrop{background:rgba(26,24,19,.45);backdrop-filter:blur(2px)}
+.dlg-head{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:1px solid var(--line)}
+.dlg-head h3{font-family:var(--serif);font-size:18px;margin:0;letter-spacing:.04em}
+.dlg-body{padding:18px 20px 22px;font-size:12.8px;line-height:1.75;max-height:70vh;overflow:auto}
+.dlg-body h4{font-family:var(--serif);font-size:14px;margin:16px 0 5px}
+.dlg-body h4:first-child{margin-top:0}
+.dlg-body p{margin:0 0 8px;color:var(--ink-2)}
+.dlg-body ol,.dlg-body ul{margin:0 0 8px;padding-left:20px;color:var(--ink-2)}
+.dlg-body li{margin-bottom:4px}
+.price-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin:10px 0 4px}
+.price-grid .field label{letter-spacing:.04em;text-transform:none;font-size:10px}
+.price-grid input{padding:6px 8px;font-size:12.5px;background:var(--paper);font-family:var(--mono)}
+.dlg-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.dlg-close{border:0;background:none;font-size:22px;line-height:1;cursor:pointer;color:var(--muted);padding:2px 6px}
+.dlg-close:hover{color:var(--ink)}
+
+/* toast */
+.toast{
+  position:fixed;left:50%;bottom:26px;transform:translate(-50%,16px);background:var(--ink);color:var(--paper-2);
+  padding:9px 16px;font-size:12.5px;border-radius:2px;opacity:0;pointer-events:none;transition:.22s;z-index:99;
+  box-shadow:0 10px 30px -12px rgba(0,0,0,.5);max-width:80vw;text-align:center;
+}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+
+/* 提示：无本地存储 */
+.storage-warn{display:none;background:var(--accent-soft);border:1px solid #E8C7B9;color:#7A2A13;padding:7px 11px;font-size:11.5px;margin-bottom:12px}
+.storage-warn.show{display:block}
+
+/* ---------- 响应式 ---------- */
+@media (max-width:1080px){
+  .layout{grid-template-columns:1fr;gap:24px}
+  .pane-output{position:static;max-height:none}
+  .panel{max-height:none}
+  .prompt-view{max-height:none}
+  .metrics{grid-template-columns:1fr 1fr}
+  .metrics>div:nth-child(3){border-left:0;padding-left:2px}
+  .metrics>div:nth-child(n+3){border-top:1px solid var(--line)}
+  .wrap{padding:16px 18px 50px}
+}
+@media (max-width:680px){
+  h1{font-size:30px}
+  .metrics>div:first-child{grid-column:span 2;border-bottom:1px solid var(--line)}
+  .metrics>div:last-child{grid-column:span 2;border-left:0;border-top:1px solid var(--line)}
+  .metrics>div:nth-child(2){border-left:0;padding-left:14px}
+  .metric-value{font-size:22px}
+  h1 .en{display:none}
+  .masthead{align-items:flex-start;flex-direction:column;gap:12px}
+  .metrics{grid-template-columns:1fr 1fr}
+  .metrics>div{padding:12px 14px}
+  .metric-value{font-size:21px}
+  .dims{grid-template-columns:1fr}
+  .dim[data-span="2"]{grid-column:span 1}
+  .adv-grid{grid-template-columns:1fr 1fr}
+  .field.wide{grid-column:span 2}
+  .tabs{gap:14px;padding:0 12px}
+  .panel{padding:12px 12px 16px}
+  .bar-row{grid-template-columns:70px 1fr 52px}
+  .prompt-tools{position:static;background:none;padding:0;justify-content:flex-start;margin-bottom:8px}
+}
+@media (prefers-reduced-motion:reduce){
+  *{transition:none!important;animation:none!important;scroll-behavior:auto!important}
+}
+
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="masthead">
+    <div class="brand">
+      <div class="stamp" aria-hidden="true">稿</div>
+      <div>
+        <h1>一稿过<span class="en">PROMPT COMPILER</span></h1>
+        <p class="tagline">先把需求说清，再让强模型一次做对。贵的那一次，只花在最值钱的地方。</p>
+      </div>
+    </div>
+    <div class="mast-right">
+      <button class="icon-btn" id="btn-help" title="使用说明" aria-label="使用说明">?</button>
+      <button class="icon-btn" id="btn-price" title="价格设置" aria-label="价格设置">¥</button>
+      <span class="local-note">本地运行 · 0 API 调用</span>
+    </div>
+  </header>
+
+  <section class="metrics" aria-label="当前状态">
+    <div>
+      <div class="ring" id="ring" style="--p:0"><b id="score">0</b></div>
+      <div>
+        <div class="metric-label">需求清晰度</div>
+        <div class="metric-value" id="score-label">—</div>
+        <div class="metric-note" id="score-note">先把需求贴进来</div>
+      </div>
+    </div>
+    <div>
+      <div>
+        <div class="metric-label">提示词体积</div>
+        <div class="metric-value"><span id="m-tokens">0</span><small>tokens</small></div>
+        <div class="metric-note" id="m-mode">标准版</div>
+      </div>
+    </div>
+    <div>
+      <div>
+        <div class="metric-label">比裸问省</div>
+        <div class="metric-value" id="m-save">—</div>
+        <div class="metric-note" id="m-save-note">比裸问省下来的比例</div>
+      </div>
+    </div>
+    <div>
+      <div>
+        <div class="metric-label">贵模型调用</div>
+        <div class="metric-value" id="m-calls">—</div>
+        <div class="metric-note" id="m-calls-note">其余交给轻量档</div>
+      </div>
+    </div>
+  </section>
+
+  <main class="layout">
+
+    <section class="pane pane-input" aria-label="需求输入">
+      <div class="storage-warn" id="storage-warn">当前浏览器不允许本地存储：草稿和提示词库只在本次会话有效。</div>
+
+      <div class="step-head">
+        <span class="step-no">01</span><h2>原始需求</h2><span class="step-hint">怎么乱都行，原文贴进来</span>
+      </div>
+      <textarea id="raw" rows="5" placeholder="例如：老板让我下周汇报要不要自己做 AI 客服，手里有两家供应商报价和三个月的工单量，想做个能说服人的判断，别写成资料堆砌。"></textarea>
+      <div class="raw-foot">
+        <div class="examples"><span class="lbl">试试</span><span id="examples"></span></div>
+        <span class="counter" id="raw-count">0 字</span>
+      </div>
+      <div class="lints" id="lints"></div>
+
+      <div class="step-head" style="margin-top:24px">
+        <span class="step-no">02</span><h2>补齐六个缺口</h2><span class="step-hint" id="gap-hint">缺 6 项</span>
+      </div>
+      <div class="dims" id="dims">
+
+        <div class="dim" data-dim="goal" data-span="2">
+          <div class="dim-top"><span class="dim-no">01</span><span class="dim-name">目标</span><span class="dim-weight">22</span><span class="dim-state">待补</span></div>
+          <p class="dim-hint">做完之后，什么变了？一句话说清要解决什么问题。</p>
+          <textarea data-field="goal" rows="2" placeholder="例如：判断该自建、买供应商还是维持现状，给出能拍板的结论"></textarea>
+        </div>
+
+        <div class="dim" data-dim="deliverable">
+          <div class="dim-top"><span class="dim-no">02</span><span class="dim-name">交付物</span><span class="dim-weight">18</span><span class="dim-state">待补</span></div>
+          <p class="dim-hint">要什么形式的东西？形式不同，工作量差好几倍。</p>
+          <select data-field="deliverable" id="sel-deliverable"></select>
+        </div>
+
+        <div class="dim" data-dim="audience">
+          <div class="dim-top"><span class="dim-no">03</span><span class="dim-name">读者与用途</span><span class="dim-weight">12</span><span class="dim-state">待补</span></div>
+          <p class="dim-hint">给谁看、看完要做什么决定。</p>
+          <input type="text" data-field="audience" placeholder="例如：给老板做预算决策，他只有 10 分钟">
+          <div class="quick" data-quick="audience"></div>
+        </div>
+
+        <div class="dim" data-dim="constraints">
+          <div class="dim-top"><span class="dim-no">04</span><span class="dim-name">硬约束</span><span class="dim-weight">18</span><span class="dim-state">待补</span></div>
+          <p class="dim-hint">长度、技术栈、预算、截止、禁忌。回车添加。</p>
+          <div class="tag-editor">
+            <div class="tags" data-tags="constraints"></div>
+            <input type="text" class="tag-input" data-tag-input="constraints" placeholder="例如：不超过 1500 字">
+          </div>
+          <div class="quick" data-suggest="constraints"></div>
+        </div>
+
+        <div class="dim" data-dim="success">
+          <div class="dim-top"><span class="dim-no">05</span><span class="dim-name">验收标准</span><span class="dim-weight">18</span><span class="dim-state">待补</span></div>
+          <p class="dim-hint">怎样算合格？写能打勾的，不写形容词。</p>
+          <div class="tag-editor">
+            <div class="tags" data-tags="success"></div>
+            <input type="text" class="tag-input" data-tag-input="success" placeholder="例如：结论先行，一页能讲完">
+          </div>
+          <div class="quick" data-suggest="success"></div>
+        </div>
+
+        <div class="dim" data-dim="material" data-span="2">
+          <div class="dim-top"><span class="dim-no">06</span><span class="dim-name">手头材料</span><span class="dim-weight">12</span><span class="dim-state">待补</span></div>
+          <p class="dim-hint">只贴相关段落、数据、链接。贴得越多，每一步都越贵。</p>
+          <textarea data-field="material" rows="3" placeholder="例如：三个月工单量 1.15 万 / 1.32 万 / 1.48 万单；A 报价 28 万/年，B 45 万/年，自建约 12 万/年。"></textarea>
+          <div class="material-meta"><span id="material-meta">≈ 0 tokens</span></div>
+          <label class="checkbox"><input type="checkbox" data-field="noMaterial"> 我没有材料，让模型按常识写（会把「无材料」写进提示词）</label>
+        </div>
+
+      </div>
+
+      <details class="advanced">
+        <summary>更多设置（长度、语气、禁止项）</summary>
+        <div class="adv-grid">
+          <div class="field"><label for="sel-length">长度</label><select data-field="length" id="sel-length"></select></div>
+          <div class="field"><label for="sel-tone">语气</label><select data-field="tone" id="sel-tone"></select></div>
+          <div class="field"><label for="sel-lang">语言</label><select data-field="lang" id="sel-lang"></select></div>
+          <div class="field"><label for="sel-archetype">任务类型</label><select data-field="archetype" id="sel-archetype"></select></div>
+          <div class="field" style="grid-column:span 2"><label for="f-avoid">禁止项（一行一条）</label><textarea id="f-avoid" data-field="avoid" rows="2" placeholder="不要堆砌行业数据&#10;不要写「赋能」「抓手」这类词"></textarea></div>
+        </div>
+        <div class="hintline">好提示词的秘密不是写得多，是写得准：目标、交付、约束、验收，四件事说清就赢一半。</div>
+      </details>
+    </section>
+
+    <section class="pane pane-output" aria-label="编译结果">
+      <div class="out-shell">
+        <div class="tabs" role="tablist" aria-label="结果视图">
+          <button class="tab active" data-tab="prompt" role="tab" aria-selected="true">提示词</button>
+          <button class="tab" data-tab="route" role="tab" aria-selected="false">路由与预算</button>
+          <button class="tab" data-tab="check" role="tab" aria-selected="false">验收与返工</button>
+          <button class="tab" data-tab="lib" role="tab" aria-selected="false">提示词库 <span class="badge" id="lib-count" hidden>0</span></button>
+        </div>
+
+        <div class="panel" id="panel-prompt" role="tabpanel">
+          <div class="mode-row">
+            <div class="segmented" id="mode" role="group" aria-label="编译档位">
+              <button data-mode="lite" title="更短，日常任务">省钱版</button>
+              <button data-mode="std" class="active" title="默认，覆盖大多数任务">标准版</button>
+              <button data-mode="hard" title="更长，一次性难题">攻坚版</button>
+            </div>
+            <div class="prompt-meta"><span id="m-arch">—</span><span>≈ <b id="p-tokens">0</b> tokens</span></div>
+          </div>
+          <div class="mode-hint" id="mode-hint"></div>
+          <div class="prompt-card">
+            <div class="prompt-tools">
+              <button class="btn ghost sm" id="btn-copy">复制</button>
+              <button class="btn ghost sm" id="btn-md">下载 .md</button>
+              <button class="btn accent sm" id="btn-save">存进库</button>
+            </div>
+            <div class="prompt-view" id="prompt-view" aria-live="polite"></div>
+          </div>
+          <details class="why">
+            <summary>为什么这样编译（<span id="why-count">0</span> 条决定）</summary>
+            <ul id="notes"></ul>
+          </details>
+        </div>
+
+        <div class="panel hidden" id="panel-route" role="tabpanel">
+          <div class="verdict">
+            <span class="k">任务量级</span>
+            <b id="rt-complexity">—</b>
+            <div id="rt-verdict"></div>
+          </div>
+          <div id="rt-twophase"></div>
+          <div class="steps" id="rt-steps"></div>
+
+          <div class="block-title"><h3>这部分钱花在哪</h3><span class="aside" id="rt-price-name"></span></div>
+          <div class="cost-controls">
+            <label>模型 <select id="sim-price"></select></label>
+            <label class="switch"><input type="checkbox" id="sim-peak"> 高峰价（×2）</label>
+            <label class="range">裸问轮次 <input type="range" id="sim-rounds" min="2" max="10" step="1" value="5"><output id="sim-rounds-out">5</output></label>
+            <label class="range">每轮输出 <input type="range" id="sim-out" min="300" max="2000" step="100" value="900"><output id="sim-out-out">900</output></label>
+          </div>
+          <table class="cost-table">
+            <thead><tr><th>方案</th><th>输入 tokens</th><th>输出 tokens</th><th>费用</th></tr></thead>
+            <tbody id="cost-body"></tbody>
+          </table>
+          <div class="bars" id="cost-bars"></div>
+          <div class="cost-note" id="cost-note"></div>
+          <div class="honest"><b>诚实提醒：</b>单次任务省下的常常只是几毛钱。真正值钱的是少掉的那 4 轮沟通、以及你不用重写一遍的时间。量大了，这段差价才显形。</div>
+        </div>
+
+        <div class="panel hidden" id="panel-check" role="tabpanel">
+          <div class="block-title"><h3>交付前，用它验收</h3><span class="aside">勾完再算过</span></div>
+          <div class="checklist" id="check-list"></div>
+          <div class="block-title"><h3>没过时，用这几句纠偏</h3><span class="aside">比重新讲一遍便宜</span></div>
+          <div class="retry" id="retry-list"></div>
+          <p class="principle">复制后把 <code>{{n}}</code>、<code>{{问题}}</code> 换成具体内容。结果不对时，先回到第 02 步改「目标」和「验收标准」，不要往提示词里加形容词——加形容词只会让模型更努力地猜，不会让它更准。</p>
+        </div>
+
+        <div class="panel hidden" id="panel-lib" role="tabpanel">
+          <div class="lib-tools">
+            <input type="text" id="lib-search" placeholder="搜索标题、任务类型或提示词内容" aria-label="搜索提示词">
+            <button class="btn ghost sm" id="btn-export">导出</button>
+            <button class="btn ghost sm" id="btn-import">导入</button>
+            <input type="file" id="file-input" accept="application/json,.json" hidden>
+          </div>
+          <div class="lib-list" id="lib-list"></div>
+        </div>
+
+      </div>
+    </section>
+
+  </main>
+
+  <footer>
+    <span>一稿过 · 所有计算在本地完成 · 不发一次网络请求 · 数据存在这台电脑上</span>
+    <span class="keys"><span><kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd> 复制提示词</span><span><kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>S</kbd> 存进库</span></span>
+  </footer>
+</div>
+
+<dialog id="dlg-help" tabindex="-1">
+  <div class="dlg-head"><h3>它是怎么工作的</h3><button class="dlg-close" data-close aria-label="关闭">×</button></div>
+  <div class="dlg-body">
+    <h4>一句话</h4>
+    <p>它不是提示词美化器，是<strong>需求编译器</strong>：把你脑子里那团东西，压成模型能一次做对的规格书，再告诉你哪些活该交给贵模型、哪些不该。</p>
+    <h4>三步</h4>
+    <ol>
+      <li><b>贴原始需求。</b>多乱都行。工具会挑出模糊词、缺失的边界和「像不止一件事」的地方。</li>
+      <li><b>补六个缺口。</b>目标、交付物、读者、硬约束、验收标准、手头材料。缺哪项，模型就得猜哪项——猜错一次，就是一轮返工。</li>
+      <li><b>选档复制。</b>省钱版最短，标准版适中，攻坚版最长——按任务的翻车代价选。直接把提示词丢给你想用的模型。</li>
+    </ol>
+    <h4>为什么能省钱</h4>
+    <p>贵模型的真实开销不是单价，而是<strong>轮次 × 单价 × 上下文膨胀</strong>。说得含糊，模型就要反问、要试错；每一轮都带着前面所有内容重新计费。把需求一次说清，通常 5 轮变 1 轮，总开销降 70%–85%。</p>
+    <p>再叠一层：判断和取舍交给旗舰档，搬运、格式化、校对交给轻量档。缓存命中的部分还会便宜一个数量级，所以提示词里稳定不变的部分（目标、约束、材料）尽量放前面。</p>
+    <h4>它不做什么</h4>
+    <ul>
+      <li>不调用任何模型，不联网，不上传你的材料。</li>
+      <li>不保证模型一定做对——它保证的是「该说的都说了」。</li>
+      <li>不替你决定要什么。六个缺口里，最值钱的是「验收标准」，那一条只有你能填。</li>
+    </ul>
+    <h4>快捷键</h4>
+    <p><kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd> 复制提示词；<kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>S</kbd> 存进库。</p>
+  </div>
+</dialog>
+
+<dialog id="dlg-price" tabindex="-1">
+  <div class="dlg-head"><h3>价格设置</h3><button class="dlg-close" data-close aria-label="关闭">×</button></div>
+  <div class="dlg-body">
+    <p>默认值是 2026-12 的官方价（元 / 百万 tokens，闲时）。高峰时段按 ×2 计算。换成你实际在用的模型价即可，只影响「路由与预算」里的测算。</p>
+    <h4>轻量档</h4>
+    <div class="price-grid">
+      <div class="field"><label for="pf-flash-in">输入·未命中</label><input type="text" inputmode="decimal" id="pf-flash-in"></div>
+      <div class="field"><label for="pf-flash-cache">输入·命中缓存</label><input type="text" inputmode="decimal" id="pf-flash-cache"></div>
+      <div class="field"><label for="pf-flash-out">输出</label><input type="text" inputmode="decimal" id="pf-flash-out"></div>
+    </div>
+    <h4>旗舰档</h4>
+    <div class="price-grid">
+      <div class="field"><label for="pf-pro-in">输入·未命中</label><input type="text" inputmode="decimal" id="pf-pro-in"></div>
+      <div class="field"><label for="pf-pro-cache">输入·命中缓存</label><input type="text" inputmode="decimal" id="pf-pro-cache"></div>
+      <div class="field"><label for="pf-pro-out">输出</label><input type="text" inputmode="decimal" id="pf-pro-out"></div>
+    </div>
+    <div class="dlg-foot">
+      <button class="btn ghost sm" id="btn-price-reset">恢复默认</button>
+      <button class="btn sm" id="btn-price-save">保存</button>
+    </div>
+  </div>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+/* =========================================================
+   一稿过 · Prompt Compiler — 核心引擎
+   纯函数，无 DOM、无网络、无依赖。可用 node 直接单测。
+   ========================================================= */
+
+const VERSION = "1.0.0";
+
+/* ---------- 六维体检 ---------- */
+const DIMENSIONS = [
+  { key: "goal", name: "目标", weight: 22, hint: "做完之后，什么变了？一句话说清要解决什么问题。", sample: "判断要不要自建 AI 客服，给出能拍板的结论" },
+  { key: "deliverable", name: "交付物", weight: 18, hint: "要什么形式：文档、表格、代码、清单、文案、JSON…", sample: "md" },
+  { key: "audience", name: "读者与用途", weight: 12, hint: "给谁看、看完要做什么决定，决定语气与详略。", sample: "给老板做预算决策，他只有 10 分钟" },
+  { key: "constraints", name: "硬约束", weight: 18, hint: "长度、技术栈、预算、截止、禁忌——越具体越省事。", sample: ["不超过 1500 字", "只用我给的材料"] },
+  { key: "success", name: "验收标准", weight: 18, hint: "怎样算合格？写能打勾的，不写形容词。", sample: ["结论先行", "关键数字有出处", "写清失效条件"] },
+  { key: "material", name: "手头材料", weight: 12, hint: "贴关键段落、数据、链接；不要贴整本。", sample: "工单量：近三月 1.15 万 / 1.32 万 / 1.48 万单；A 报价 28 万/年，B 45 万/年。" },
+];
+
+const DELIVERABLES = [
+  { value: "md", label: "文档 / Markdown", contract: "Markdown 文档：先用 3-5 行给结论，再分小节展开，每节第一句必须是信息句" },
+  { value: "table", label: "表格 / CSV", contract: "Markdown 表格：第一行列名，列数不超过 6，单元格写具体值，不写「见上文」" },
+  { value: "code", label: "代码 / 补丁", contract: "按文件路径分段的代码；改动处给最小 diff；末尾给一条验证命令" },
+  { value: "json", label: "结构化 JSON", contract: "只输出合法 JSON，不包解释文字；字段名英文、值中文；不要注释" },
+  { value: "outline", label: "大纲 / 骨架", contract: "三级以内标题，每节一行要点；整份不超过一页" },
+  { value: "list", label: "清单 / 步骤", contract: "编号步骤，每步一句话、可执行；标注产出物与负责方" },
+  { value: "copy", label: "成品文案", contract: "可直接发布的成稿；标题给 2 选 1；正文按指定语气，不分点" },
+  { value: "image", label: "图片提示词", contract: "一段可直接投喂图像模型的提示词：主体 + 风格 + 构图 + 光线 + 画质 + 反面词" },
+  { value: "chat", label: "对话里聊", contract: "直接在对话里给结论与要点，不生成文件，不长篇大论" },
+];
+
+const LENGTHS = [
+  { value: "xs", label: "极短（≤300 字）", brief: "不超过 300 字，一屏看完" },
+  { value: "short", label: "短（约 500 字）", brief: "约 500 字" },
+  { value: "mid", label: "中（800–1500 字）", brief: "800–1500 字" },
+  { value: "long", label: "长（2000–3500 字）", brief: "2000–3500 字" },
+  { value: "auto", label: "由内容决定", brief: "长度由内容决定，能删就删，不凑字数" },
+];
+
+const TONES = [
+  { value: "concise", label: "简洁直接", brief: "短句，先结论，不铺垫" },
+  { value: "pro", label: "专业严谨", brief: "术语准确，有依据，少形容词" },
+  { value: "vivid", label: "有画面感", brief: "具体细节多，抽象词少" },
+  { value: "warm", label: "自然口语", brief: "像人说话，不用书面套话" },
+];
+
+const LANGS = [
+  { value: "zh", label: "中文", brief: "简体中文" },
+  { value: "en", label: "英文", brief: "English" },
+  { value: "both", label: "中英对照", brief: "先中文，后英文对照" },
+];
+
+const MODE_LABELS = { lite: "省钱版", std: "标准版", hard: "攻坚版" };
+const MODE_HINTS = {
+  lite: "更短，日常任务够用；省下来的差价留给难题",
+  std: "默认档，覆盖大多数任务",
+  hard: "更长，押质量；只在一次做错代价高时用",
+};
+
+/* ---------- 价格（元 / 百万 tokens，2026-12 官方价，可改） ---------- */
+const PRICE_PRESETS = {
+  flash: { key: "flash", name: "deepseek-flash · 轻量", inMiss: 1, inCache: 0.02, out: 4 },
+  pro: { key: "pro", name: "deepseek-v4-pro · 旗舰", inMiss: 4.5, inCache: 0.15, out: 13.5 },
+};
+const PEAK_FACTOR = 2;
+
+/* ---------- 任务类型 ---------- */
+const ARCHETYPES = {
+  code: {
+    key: "code", label: "代码 / 技术实现", short: "代码",
+    keywords: [["代码", 4], ["bug", 4], ["报错", 3], ["函数", 2], ["重构", 3], ["接口", 2], ["脚本", 3], ["部署", 2], ["数据库", 2], ["前端", 2], ["后端", 2], ["python", 3], ["sql", 3], ["api", 2], ["编译", 2], ["测试", 2], ["内存", 2], ["性能", 2], ["依赖", 2]],
+    role: "你是一名工程师，习惯先确认改动面再动手",
+    steps: ["先用 3 句话说明你理解的改动目标与影响面", "给出最小可行改动：只改必要的文件，保持现有接口、命名和代码风格", "附上验证方式：一条能直接执行的命令或一个测试用例", "列出你知道的风险点与回滚方式"],
+    gates: ["代码可直接运行，没有占位符和 TODO", "不顺手改动与目标无关的代码", "新增依赖要写明版本与理由", "给出验证方法"],
+    out: ["改动说明（≤5 行）", "代码 / 补丁（按文件分段）", "风险与遗留问题"],
+    avoid: ["不要输出整份文件，除非必须重写", "不要假设我没贴出来的代码结构", "不要为了优雅而扩大改动范围"],
+    hardSteps: ["先列出改动点与影响面，再写第一行代码", "只改必要的文件，每处改动都能对应到具体需求", "交付前自己跑一遍验证命令，把输出贴出来"],
+    hardClose: "改了什么 / 怎么验证 / 最大风险",
+    constraints: ["不改现有接口", "不引入新依赖", "只改必要的文件", "兼容当前运行环境"],
+    success: ["代码可直接运行", "改动文件不超过 3 个", "附一条验证命令"],
+  },
+  writing: {
+    key: "writing", label: "写作 / 文案", short: "写作",
+    keywords: [["写一", 4], ["文案", 4], ["文章", 3], ["标题", 2], ["小红书", 4], ["公众号", 3], ["稿", 3], ["笔记", 2], ["故事", 2], ["邮件", 2], ["演讲稿", 3], ["润色", 3], ["改写", 3], ["风格", 2], ["语气", 2], ["观感", 1], ["发布", 2]],
+    role: "你是一名写作者，擅长把复杂的事写得像人话",
+    steps: ["先想清楚读者是谁、读完要产生什么反应，用一句话写出来（不必给我看）", "直接成稿，不要先给大纲和解释", "每段第一句必须是信息句，删掉所有可以删的形容词", "结尾给一个具体的下一步或行动"],
+    gates: ["开头 3 句内出现具体信息，不铺垫", "没有「随着……的发展」「众所周知」这类空话", "一段只讲一件事", "语气符合要求，读起来像人写的"],
+    out: ["标题（2 选 1）", "正文", "备选开头 3 个"],
+    avoid: ["不要用「首先 / 其次 / 最后」三段式模板", "不要堆砌四字词和排比", "不要超过指定长度"],
+    hardSteps: ["先想清读者读完要产生什么反应，再用一句话定下语气", "直接成稿：先写完，再删，删掉的比写上的多", "交付前通读一遍，把所有能删的形容词删掉"],
+    hardClose: "标题 / 最大取舍 / 最想保留的一句",
+    constraints: ["不超过 800 字", "不要小标题", "不用感叹号", "口语化"],
+    success: ["开头 3 句有具体信息", "没有空话套话", "读起来像人写的"],
+  },
+  research: {
+    key: "research", label: "调研 / 资料", short: "调研",
+    keywords: [["调研", 4], ["资料", 3], ["查", 2], ["来源", 3], ["竞品", 4], ["市场", 3], ["趋势", 3], ["文献", 3], ["报告", 2], ["数据", 2], ["引用", 3], ["访谈", 2], ["综述", 3], ["证据", 2]],
+    role: "你是一名研究员，只相信能查到的证据",
+    steps: ["先列出要查的 3-5 个关键问题，再逐条检索", "每条结论必须给出来源；找不到来源的，标注「未证实」", "把事实、推断、观点分开写", "最后给一张「已知 / 未知 / 争议」表"],
+    gates: ["每条事实有出处", "标注信息截止时间", "区分事实与推断", "不把单一来源当共识"],
+    out: ["结论先行（3-5 条）", "证据与来源", "已知 / 未知 / 争议表", "对我的建议（带条件）"],
+    avoid: ["不要编造链接、数据和引用", "不要把一篇博客当成共识", "不要用「业内普遍认为」这种无主语句"],
+    hardSteps: ["先把问题拆成 3-5 个可检索的子问题", "每条结论标注来源，找不到来源的写「未证实」", "交付前检查：有没有把推断写成了事实"],
+    hardClose: "结论 / 最大不确定性 / 还缺什么证据",
+    constraints: ["只引用近 12 个月", "优先一手来源", "不超过 5 个来源"],
+    success: ["每条结论有出处", "标出信息截止时间", "区分事实与推断"],
+  },
+  analysis: {
+    key: "analysis", label: "分析 / 决策", short: "分析",
+    keywords: [["要不要", 4], ["决策", 4], ["分析", 3], ["方案", 3], ["判断", 3], ["汇报", 3], ["评估", 3], ["取舍", 3], ["选择", 2], ["该不该", 4], ["利弊", 3], ["策略", 2], ["预算", 2], ["说服", 2], ["拍板", 3]],
+    role: "你是一名顾问，习惯先把判断标准摆出来再给结论",
+    steps: ["先把问题改写成可判断的表述：在什么条件下选 A 而不是 B", "列出不超过 4 个候选方案和 3-5 个判断标准，先定标准再打分", "用同一套标准逐项比较，标明权重", "给出推荐，并写清它在什么情况下会错"],
+    gates: ["判断标准在比较之前定义清楚", "每个结论都能追溯到证据或假设", "明确写出不确定性与反例", "不给「都行」「视情况而定」这种结论"],
+    out: ["结论（3 行内）", "判断标准", "方案对比表", "推荐与失效条件", "下一步动作"],
+    avoid: ["不要只给结论不给依据", "不要把资料堆砌当分析", "不要回避取舍"],
+    hardSteps: ["先写判断标准与权重，再给结论", "每个方案用同一套标准逐项比较", "交付前做一次自我反驳：什么条件下结论会反转"],
+    hardClose: "结论 / 最大不确定性 / 如果只能改一处，我会改哪里",
+    constraints: ["不超过 3 个方案", "必须给明确建议", "不用「视情况而定」"],
+    success: ["标准先于结论", "结论经得起反对意见", "写清失效条件"],
+  },
+  design: {
+    key: "design", label: "设计 / 创意", short: "设计",
+    keywords: [["设计", 4], ["创意", 4], ["视觉", 3], ["排版", 3], ["配色", 3], ["界面", 3], ["logo", 4], ["海报", 3], ["风格", 2], ["方案", 2], ["原型", 3], ["体验", 2]],
+    role: "你是一名设计方向的负责人，先给方向再做细节",
+    steps: ["先给 3 个方向，每个方向一句话说明取舍（先不要展开）", "选一个方向深入，描述具体到能照着做", "标注哪些是风格选择、哪些是硬约束", "说明这个方向在什么场景下不适用"],
+    gates: ["方向之间有真实差异，不是同一方案换皮", "描述具体到能执行", "说明适用与不适用的场景", "不堆风格形容词"],
+    out: ["3 个方向（各 2 行）", "推荐方向的具体描述", "关键取舍", "不适用场景"],
+    avoid: ["不要用「高级感」「大气」这种没有标准词", "不要给三个差不多的方案", "不要只给形容词不给做法"],
+    hardSteps: ["先给 3 个方向、各 2 行，再深入推荐的一个", "每个方向写清取舍与适用场景", "交付前检查：有没有用形容词代替做法"],
+    hardClose: "推荐方向 / 关键取舍 / 不适用场景",
+    constraints: ["给 3 个方向", "不参考竞品外观", "可落地到现有排期"],
+    success: ["方向之间有真实差异", "描述具体到能照着做", "标注取舍"],
+  },
+  data: {
+    key: "data", label: "数据 / 表格", short: "数据",
+    keywords: [["数据", 3], ["表格", 4], ["excel", 4], ["csv", 3], ["统计", 3], ["指标", 3], ["计算", 2], ["公式", 3], ["漏斗", 3], ["转化率", 3], ["汇总", 2], ["清洗", 3]],
+    role: "你是一名数据分析师，先确认口径再算数",
+    steps: ["先确认数据结构与口径：字段、单位、时间范围、异常值定义", "给出处理步骤和公式，再给结果", "异常值和缺失值单独说明处理方式", "给出可复现的脚本或操作步骤"],
+    gates: ["口径写清楚", "数字可复算", "异常处理有交代", "结论不超出数据能支持的范围"],
+    out: ["口径说明", "处理步骤", "结果表格", "异常与缺失值", "结论与局限"],
+    avoid: ["不要跳过口径直接给结论", "不要把相关当因果", "不要隐藏被剔除的数据"],
+    hardSteps: ["先确认字段、单位、时间范围与异常值口径", "给出可复现的步骤或公式，再给结果", "交付前复算一遍关键数字"],
+    hardClose: "结论 / 口径与局限 / 建议下一步核什么",
+    constraints: ["先确认字段口径", "异常值单独列出", "给可复现步骤"],
+    success: ["数字可复算", "口径写清楚", "结论不超出数据"],
+  },
+  general: {
+    key: "general", label: "通用任务", short: "通用",
+    keywords: [],
+    role: "你是一名做事靠谱的助手，先对齐目标再交付",
+    steps: ["先用 2 句话复述你要的结果（不必输出），确认理解一致", "按重要性排序给出内容，先说结论", "每个关键判断给出依据"],
+    gates: ["结论先行", "内容具体可执行", "没有空话和套话", "覆盖我提出的每一条要求"],
+    out: ["结论", "要点展开", "下一步"],
+    avoid: ["不要复述我的提问", "不要用「首先/其次/最后」凑结构", "不要用形容词代替结论"],
+    hardSteps: ["先用 2 句话复述目标，确认理解一致", "按重要性排序，先给结论", "交付前逐条对照验收标准"],
+    hardClose: "结论 / 最大不确定性 / 建议下一步",
+    constraints: ["不超过 3 个要点", "先结论后论据"],
+    success: ["结论先行", "每点有依据", "可直接使用"],
+  },
+};
+
+const VAGUE_WORDS = ["高质量", "好的", "优秀", "专业", "大气", "高级感", "有质感", "亮眼", "完美", "尽量", "一些", "各种", "等等", "相关", "适当", "合理", "优化一下", "感觉", "随便", "都可以", "你看着办", "牛逼", "炸裂"];
+
+/* ---------- 小工具 ---------- */
+function clamp(n, a, b) { return Math.max(a, Math.min(b, n)); }
+function uniq(list) { const out = []; for (const x of list) { const v = String(x).trim(); if (v && !out.includes(v)) out.push(v); } return out; }
+function bigrams(s) {
+  const t = String(s).replace(/[\s，。；：、,.;:「」（）()【】]/g, "");
+  const set = new Set();
+  for (let i = 0; i < t.length - 1; i++) set.add(t.slice(i, i + 2));
+  return set;
+}
+function similarText(a, b) {
+  const x = String(a), y = String(b);
+  if (x === y) return true;
+  if (x.includes(y) || y.includes(x)) return true;
+  const A = bigrams(x), B = bigrams(y);
+  let inter = 0;
+  A.forEach(function (g) { if (B.has(g)) inter++; });
+  const union = A.size + B.size - inter;
+  return union > 0 && inter / union >= 0.38;
+}
+function uniqSimilar(list) {
+  const out = [];
+  for (const item of list) {
+    const v = String(item).trim();
+    if (!v) continue;
+    if (out.some(function (o) { return similarText(o, v); })) continue;
+    out.push(v);
+  }
+  return out;
+}
+function estimateTokens(text = "") {
+  const s = String(text || "");
+  if (!s) return 0;
+  const cjk = (s.match(/[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/g) || []).length;
+  return Math.ceil(cjk * 0.72 + (s.length - cjk) / 4);
+}
+function charLen(s = "") { return Array.from(String(s || "")).length; }
+function formatYuan(n) {
+  if (!isFinite(n)) return "—";
+  if (n > 0 && n < 0.01) return "<0.01";
+  return n < 1 ? n.toFixed(2) : n.toFixed(1);
+}
+function byKey(list, key, fallbackIndex = 0) {
+  return list.find((x) => x.value === key) || list[fallbackIndex];
+}
+
+/* ---------- 需求对象 ---------- */
+function defaultReq() {
+  return {
+    raw: "", goal: "", deliverable: "", audience: "",
+    constraints: [], success: [], material: "", noMaterial: false,
+    length: "mid", tone: "concise", avoid: "", lang: "zh", archetype: "",
+  };
+}
+function normalizeReq(input = {}) {
+  const base = defaultReq();
+  return {
+    ...base, ...input,
+    constraints: Array.isArray(input.constraints) ? input.constraints.slice() : [],
+    success: Array.isArray(input.success) ? input.success.slice() : [],
+    material: input.material || "",
+  };
+}
+
+/* ---------- 体检打分 ---------- */
+function dimLevel(key, req) {
+  switch (key) {
+    case "goal": {
+      const t = String(req.goal || "").trim();
+      if (!t) return 0;
+      return charLen(t) < 6 ? 0.5 : 1;
+    }
+    case "deliverable": return req.deliverable ? 1 : 0;
+    case "audience": return String(req.audience || "").trim() ? 1 : 0;
+    case "constraints": return req.constraints.length >= 2 ? 1 : req.constraints.length === 1 ? 0.7 : 0;
+    case "success": return req.success.length >= 2 ? 1 : req.success.length === 1 ? 0.7 : 0;
+    case "material": {
+      const m = String(req.material || "").trim();
+      if (m) return 1;
+      return req.noMaterial ? 1 : 0;
+    }
+    default: return 0;
+  }
+}
+
+function scoreRequirement(reqInput) {
+  const req = normalizeReq(reqInput);
+  const dims = DIMENSIONS.map((d) => {
+    const level = dimLevel(d.key, req);
+    return { ...d, level, done: level >= 0.999, partial: level > 0 && level < 0.999 };
+  });
+  const total = Math.round(dims.reduce((a, d) => a + d.weight * d.level, 0) / 100 * 100);
+  const gaps = dims.filter((d) => !d.done).sort((a, b) => b.weight - a.weight);
+  let level = "模糊", levelEn = "vague";
+  if (total >= 85) { level = "接近规格书"; levelEn = "ready"; }
+  else if (total >= 65) { level = "清晰"; levelEn = "clear"; }
+  else if (total >= 40) { level = "能编译，但会赌"; levelEn = "risky"; }
+  else if (total === 0) { level = String(req.raw || "").trim() ? "待补齐" : "未开始"; }
+  return { total, level, levelEn, dims, gaps };
+}
+
+/* ---------- 反模式检查 ---------- */
+function lintRequirement(reqInput) {
+  const req = normalizeReq(reqInput);
+  const raw = String(req.raw || "").trim();
+  const issues = [];
+  if (!raw) return issues;
+  const n = charLen(raw);
+  if (n < 12 && !String(req.goal || "").trim()) issues.push({ id: "short", level: "error", title: "太短了", detail: "少于 12 个字，模型只能靠猜。", fix: "把「要什么」和「给谁」各补一句。" });
+
+  const vague = VAGUE_WORDS.filter((w) => raw.includes(w)).slice(0, 4);
+  if (vague.length) issues.push({ id: "vague", level: "warn", title: "有没法验收的词：", words: vague, detail: "模型不知道「" + vague[0] + "」是什么，只能给你一个平均值。", fix: "换成能打勾的标准：一页讲完 / 开头 3 句给结论 / 不超过 800 字。" });
+
+  if (/(随便|你看着办|都行|都可以|无所谓)/.test(raw)) issues.push({ id: "whatever", level: "error", title: "「随便」会让模型随机发挥", detail: "你说随便，模型只能选一个最大众的答案，通常就是平庸的那个。", fix: "至少给一条边界，比如「偏实用、不要花哨」。" });
+
+  if (!req.deliverable && !/(格式|字数|表格|清单|大纲|代码|脚本|文案|邮件|PPT|页面|网页|Markdown|JSON|CSV|图片|提示词|文档|报告)/i.test(raw)) {
+    issues.push({ id: "format", level: "info", title: "没说清交付形式", detail: "文档、表格、清单还是代码？形式不同，模型的工作量差好几倍。", fix: "在下面选一个「交付物」。" });
+  }
+  if (!req.constraints.length && !/(\d|字数|长度|不超过|至少|以内|预算|截止|本周|月底|技术栈|版本|不能|不要|禁止|限制)/.test(raw)) {
+    issues.push({ id: "bounds", level: "info", title: "没有边界", detail: "没有长度、时间或范围限制，模型会默认往多了写——多写的都是钱。", fix: "加一条硬约束，比如「不超过 1500 字」。" });
+  }
+  const multi = (raw.match(/并且|同时|顺便|另外|还有|以及|然后|再帮我|再给/g) || []).length;
+  if (multi >= 2) issues.push({ id: "multi", level: "warn", title: "像不止一件事", detail: "同一轮里塞多个任务，模型会平均用力，每件都做得一般。", fix: "拆成两次请求：先定结构，再写内容。" });
+  if (estimateTokens(raw) > 2000) issues.push({ id: "context", level: "warn", title: "上下文偏长", detail: "原始需求约 " + estimateTokens(raw) + " tokens。整段搬运会让每一步都重复付费。", fix: "只保留与目标相关的段落；稳定不变的部分放最前面，便于命中缓存。" });
+  if (/(烦|累|受不了|崩溃|气死|垃圾|纠结|头大)/.test(raw)) issues.push({ id: "emotion", level: "info", title: "这里更多是情绪，还不是需求", detail: "情绪值得被听见，但模型只能执行需求。", fix: "把它翻译成一句「我不要什么」。" });
+  return issues;
+}
+
+/* ---------- 任务识别 ---------- */
+function detectArchetype(reqInput) {
+  const req = normalizeReq(reqInput);
+  if (req.archetype && ARCHETYPES[req.archetype]) {
+    return { key: req.archetype, score: 99, hits: [], manual: true };
+  }
+  const text = [req.raw, req.goal, (req.constraints || []).join(" "), (req.success || []).join(" "), req.material].join(" ").toLowerCase();
+  let best = { key: "general", score: 0, hits: [] };
+  for (const key of Object.keys(ARCHETYPES)) {
+    if (key === "general") continue;
+    let s = 0; const hits = [];
+    for (const [kw, w] of ARCHETYPES[key].keywords) {
+      if (text.includes(kw.toLowerCase())) { s += w; if (hits.length < 5) hits.push(kw); }
+    }
+    if (s > best.score) best = { key, score: s, hits };
+  }
+  return { key: best.score >= 3 ? best.key : "general", score: best.score, hits: best.hits };
+}
+
+function suggestFor(key) {
+  const A = ARCHETYPES[key] || ARCHETYPES.general;
+  return { constraints: A.constraints.slice(), success: A.success.slice(), avoid: A.avoid.slice() };
+}
+
+/* ---------- 编译 ---------- */
+function deliverableOf(req) {
+  if (!req.deliverable) {
+    return { value: "", label: "未指定", contract: "形式由你判断：在回答开头用一行说明你选择的格式，再按该格式交付" };
+  }
+  return byKey(DELIVERABLES, req.deliverable, 0);
+}
+function lengthOf(req) { return byKey(LENGTHS, req.length, 2); }
+function toneOf(req) { return byKey(TONES, req.tone, 0); }
+function langOf(req) { return byKey(LANGS, req.lang, 0); }
+function lines(text) { return String(text || "").split(/\n+/).map((s) => s.trim()).filter(Boolean); }
+
+function compile(reqInput, mode = "std") {
+  const req = normalizeReq(reqInput);
+  const archInfo = detectArchetype(req);
+  const A = ARCHETYPES[archInfo.key];
+  const dl = deliverableOf(req);
+  const len = lengthOf(req);
+  const tone = toneOf(req);
+  const lang = langOf(req);
+  const rawAsk = String(req.raw || "").trim();
+  const goal = String(req.goal || "").trim() || rawAsk || "（还没写目标）";
+  const includeRaw = !!rawAsk && rawAsk !== goal;
+  const audience = String(req.audience || "").trim();
+  const material = String(req.material || "").trim();
+  const constraints = uniq(req.constraints);
+  const success = uniq(req.success);
+  const avoid = uniq([...lines(req.avoid), ...A.avoid]);
+  const gates = uniqSimilar([...success, ...A.gates]).slice(0, 6);
+  const lints = lintRequirement(req);
+  const materialTokens = estimateTokens(material);
+  const hasLenConstraint = constraints.some((c) => /(\d+\s*字|字数|长度|不超过|以内)/.test(c));
+  const lengthRelevant = ["md", "copy", "outline", "list", "chat", "table"].indexOf(dl.value) >= 0;
+  const meta = [
+    "语言：" + lang.brief,
+    lengthRelevant && !hasLenConstraint ? "长度：" + len.brief : "",
+    lengthRelevant ? "语气：" + tone.brief : "",
+  ].filter(Boolean).join("；");
+
+  const sections = [];
+  let prompt = "";
+
+  if (mode === "lite") {
+    prompt = [
+      goal,
+      includeRaw ? "原话：" + rawAsk : "",
+      audience ? "读者 / 用途：" + audience : "",
+      "要求：",
+      "- 交付：" + dl.contract,
+      lengthRelevant && !hasLenConstraint ? "- 长度：" + len.brief : "",
+      constraints.length ? constraints.map((c) => "- " + c).join("\n") : "",
+      gates.length ? "- 交付前自检：" + gates.slice(0, 3).join("；") : "",
+      avoid.length ? "- 不要：" + avoid.slice(0, 3).map((a) => a.replace(/^不要/, "")).join("；") : "",
+      "- 信息不足就先写 3 条假设再动笔；直接给成品，不要复述要求。",
+      material ? "材料：\n" + material : "",
+    ].map((s) => String(s).trim()).filter(Boolean).join("\n");
+  } else {
+    sections.push(["# 目标", goal]);
+    if (includeRaw) sections.push(["# 原始需求（原话）", rawAsk]);
+    if (audience) sections.push(["# 背景", "读者与用途：" + audience + "。请据此决定详略、语气和举例。"]);
+    sections.push(["# 输入材料", material
+      ? "以下是我的材料。只依据它，不要脑补；材料里没有的，明确说「材料未覆盖」：\n<<<\n" + material + "\n>>>"
+      : "没有额外材料。不要编造具体参数、价格、数据和案例；需要细节的地方用泛指，或标注「需补充」。"]);
+    sections.push(["# 怎么做", A.steps.map((s, i) => (i + 1) + ". " + s).join("\n")]);
+    sections.push(["# 硬约束", (constraints.length ? constraints.map((c) => "- " + c).join("\n") + "\n" : "") + "- " + meta]);
+    const outIdeas = A.out.filter(function (x) {
+      const head = String(x).split("（")[0].split("(")[0];
+      return !dl.contract.includes(head);
+    });
+    sections.push(["# 输出格式", "- " + dl.contract + (outIdeas.length ? "\n- 建议结构：" + outIdeas.join(" / ") : "")]);
+    if (gates.length) sections.push(["# 质量标准（交付前逐条自检，不达标就改）", gates.map((g) => "- [ ] " + g).join("\n")]);
+    sections.push(["# 边界", avoid.map((a) => "- " + a).join("\n") + "\n- 信息不足时：最多先问 3 个关键问题；如果无法提问，就按最合理的假设继续，并在开头用 3 行列出假设。"]);
+    if (mode === "hard") {
+      const hardSteps = A.hardSteps && A.hardSteps.length ? A.hardSteps : ["先用 2 句话复述目标，确认理解一致", "按重要性排序产出，先说结论", "交付前逐条对照验收标准"];
+      sections.push(["# 执行顺序", hardSteps.map((s, i) => (i + 1) + ". " + s).join("\n")]);
+      sections.push(["# 自检评分（内部执行，不输出过程）", "逐项 1-5 分，低于 4 分就重写：准确性 / 具体性 / 可执行性 / 与目标一致 / 没有空话。"]);
+      sections.push(["# 最后附 3 行", A.hardClose || "结论 / 最大不确定性 / 建议下一步"]);
+    }
+    sections.push(["# 开始", "直接给出成品。不要复述本指令，不要解释你打算怎么做。"]);
+    prompt = sections.map(([h, b]) => h + "\n" + b).join("\n\n");
+  }
+
+  const notes = [];
+  notes.push(archInfo.manual
+    ? "任务类型由你手动指定为「" + A.label + "」，直接套用它的步骤与质量门槛。"
+    : "识别为「" + A.label + "」任务" + (archInfo.hits.length ? "（命中：" + archInfo.hits.slice(0, 3).join("、") + "）" : "") + "，套用了对应的步骤与质量门槛。");
+  if (lints.some((l) => l.id === "vague") && success.length) notes.push("原文里的模糊词没有进提示词：换成你写的 " + success.length + " 条验收标准。");
+  if (!success.length) notes.push("你还没写验收标准，这里用了「" + A.short + "」类任务的通用标准兜底；补 2 条会更准。");
+  if (materialTokens > 2000) notes.push("材料约 " + materialTokens + " tokens，偏长。建议只保留与目标相关的段落，或先让轻量模型压缩成要点。");
+  if (lints.some((l) => l.id === "multi")) notes.push("原文像不止一件事。当前提示词按主目标编译；更省的做法是先拆成两次请求。");
+  if (audience) notes.push("读者与用途已写进背景，模型会据此调整详略和语气。");
+  if (mode === "lite") {
+    notes.push("省钱版用「先写 3 条假设」代替澄清条款：少一轮反问，也少一段 token。");
+  } else {
+    notes.push("加了「最多先问 3 个关键问题」：防止模型用反问消耗你一整轮。");
+  }
+  if (mode === "hard") notes.push("攻坚版把判断框架、自我反驳、自检评分写进了流程，用 token 换质量。");
+
+  return {
+    mode, modeLabel: MODE_LABELS[mode] || mode,
+    archetype: archInfo.key, archetypeLabel: A.label,
+    prompt: prompt.trim(), sections,
+    tokens: estimateTokens(prompt), notes,
+  };
+}
+
+/* ---------- 验收清单 & 返工话术 ---------- */
+function acceptanceItems(reqInput) {
+  const req = normalizeReq(reqInput);
+  const A = ARCHETYPES[detectArchetype(req).key];
+  const items = uniq([...req.success, ...A.gates]).slice(0, 8);
+  if (!items.length) return ["结果能直接使用，不用你再改一遍", "每个结论有依据", "没有空话和套话"];
+  return items;
+}
+
+function retryScripts(reqInput) {
+  const req = normalizeReq(reqInput);
+  const goal = String(req.goal || "").trim() || "我的目标";
+  const len = lengthOf(req).brief;
+  return [
+    { label: "只改一处", text: "只改第 {{n}} 点：{{问题}}。其余内容保持不变，不要重写全文。" },
+    { label: "方向偏了", text: "方向偏了。我的目标是：" + goal + "。先只给 3 个不同方向的各 2 行摘要，我选一个再展开。" },
+    { label: "太长 / 太水", text: "压到 " + len + "，删掉背景铺垫和重复论证，只保留结论、证据、行动项。不要重新组织语言，直接删。" },
+    { label: "没出处", text: "把你给出的每条事实补上来源；找不到来源的，改写成「推断」并说明依据。" },
+    { label: "结构不对", text: "保留内容不动，只调整结构：结论提到最前面，按重要性排序，每节第一句必须是信息句。" },
+  ];
+}
+
+/* ---------- 路由与预算 ---------- */
+function routePlan(reqInput) {
+  const req = normalizeReq(reqInput);
+  const arch = detectArchetype(req).key;
+  const lints = lintRequirement(req);
+  const rawTokens = estimateTokens(req.raw);
+  let s = 0;
+  s += Math.min(3, Math.floor(charLen(req.raw) / 120));
+  s += req.constraints.length >= 3 ? 2 : req.constraints.length ? 1 : 0;
+  s += req.success.length >= 2 ? 1 : 0;
+  s += estimateTokens(req.material) > 3000 ? 2 : estimateTokens(req.material) > 800 ? 1 : 0;
+  s += ["code", "analysis", "research"].includes(arch) ? 2 : 0;
+  s += /(系统|全面|完整|多步|方案|策略|长文|深度|长期)/.test(req.raw + req.goal) ? 1 : 0;
+  s += lints.some((l) => l.id === "multi") ? 2 : 0;
+  const level = s <= 3 ? "low" : s <= 7 ? "mid" : "high";
+
+  const plan = {
+    low: {
+      label: "轻", modelCalls: 1,
+      steps: [
+        { tier: "flag", name: "旗舰 low 档单发", detail: "这点工作量一次就能定。直接让旗舰档 low 推理档做，别为了省几分钱反复换档。", budget: "输出控制在 " + lengthOf(req).brief },
+        { tier: "light", name: "按清单挑错", detail: "把成品 + 验收清单交给轻量档，只改不达标的那一处。", budget: "只读成品 + 清单" },
+      ],
+      verdict: "这题一次就能定。直接让旗舰档单发——单次成本只有几分钱，为省这点钱折腾不划算。",
+      twoPhase: false,
+    },
+    mid: {
+      label: "中", modelCalls: 2,
+      steps: [
+        { tier: "light", name: "起草结构", detail: "让轻量档给出 5-8 行骨架和要点，先对齐方向。", budget: "≤ 300 tokens 输出" },
+        { tier: "flag", name: "一次成稿", detail: "把骨架 + 编译后的提示词交给旗舰档，一次写到位。", budget: "只调用 1 次" },
+        { tier: "light", name: "校对搬运", detail: "格式、错别字、事实核对交给轻量档。", budget: "成品 + 清单" },
+      ],
+      verdict: "把旗舰档当编辑，不当打字员：只让它做一次决定性的成稿，其余交给轻量档。",
+      twoPhase: false,
+    },
+    high: {
+      label: "重", modelCalls: 3,
+      steps: [
+        { tier: "flag", name: "拆解与框架", detail: "先用旗舰档 low 档推理拆成 2-3 个子任务，只出框架不出正文。", budget: "≤ 400 tokens 输出" },
+        { tier: "light", name: "素材与初稿", detail: "检索、抽取、格式整理交给轻量档，产出可编辑的粗料。", budget: "按子任务分批" },
+        { tier: "flag", name: "核心产出", detail: "只把最难的判断和成稿交给旗舰档 high 档推理。", budget: "一次，最多两段" },
+        { tier: "light", name: "一致性与格式", detail: "统一口径、术语、格式，交给轻量档。", budget: "只读成品" },
+      ],
+      verdict: "重任务不是「一直用旗舰」，而是「旗舰只做判断，搬运全部外包」。",
+      twoPhase: true,
+    },
+  }[level];
+
+  return {
+    complexity: level,
+    complexityLabel: plan.label,
+    archetype: arch,
+    archetypeLabel: ARCHETYPES[arch].label,
+    steps: plan.steps,
+    verdict: plan.verdict,
+    twoPhase: plan.twoPhase,
+    rawTokens,
+    score: s,
+  };
+}
+
+/* ---------- 成本模型 ---------- */
+function costEstimate(opts = {}) {
+  const {
+    compiledPromptTokens = 800, rawTokens = 100,
+    naiveRounds = 5, outTokens = 900, retry = 1,
+    hitRate = 0.5, priceKey = "pro", peak = false, priceOverride = null,
+    materialTokens = 0,
+  } = opts;
+  const price = priceOverride || PRICE_PRESETS[priceKey] || PRICE_PRESETS.pro;
+  const factor = peak ? PEAK_FACTOR : 1;
+  const pIn = (t) => (t * (price.inMiss * (1 - hitRate) + price.inCache * hitRate) / 1e6) * factor;
+  const pOut = (t) => (t * price.out / 1e6) * factor;
+
+  const base = Math.max(260, Math.round(rawTokens * 2.2 + 380)) + Math.max(0, materialTokens);
+  let naiveIn = 0;
+  for (let i = 0; i < naiveRounds; i++) naiveIn += base + i * (outTokens + 200);
+  const naiveOut = naiveRounds * outTokens;
+  const naiveCost = pIn(naiveIn) + pOut(naiveOut);
+
+  const oneOut = Math.round(outTokens * 1.2);
+  const oneIn = compiledPromptTokens;
+  const oneCost = pIn(oneIn) + pOut(oneOut);
+
+  const retryIn = oneIn + oneIn + oneOut + 160;
+  const retryOut = oneOut * 2;
+  const retryCost = pIn(retryIn) + pOut(retryOut);
+
+  const rows = [
+    { key: "naive", label: "裸问（" + naiveRounds + " 轮）", rounds: naiveRounds, input: naiveIn, output: naiveOut, cost: naiveCost },
+    { key: "one", label: "编译后（1 轮）", rounds: 1, input: oneIn, output: oneOut, cost: oneCost },
+    { key: "retry", label: "编译后 + 1 次纠偏", rounds: 2, input: retryIn, output: retryOut, cost: retryCost },
+  ];
+  return {
+    rows, price, peak, hitRate, savedRounds: naiveRounds - 1,
+    savingPct: naiveCost > 0 ? Math.round((1 - oneCost / naiveCost) * 100) : 0,
+    savingPctRetry: naiveCost > 0 ? Math.round((1 - retryCost / naiveCost) * 100) : 0,
+    note: "多轮对话本身也能吃到缓存，这里对两种方案用同一个缓存命中率，差距主要来自轮次和输出长度。",
+  };
+}
+
+/* ---------- 示例 ---------- */
+const EXAMPLES = [
+  {
+    label: "决策汇报",
+    raw: "老板让我下周汇报：我们到底要不要自己做 AI 客服。我手里有 A、B 两家供应商的报价，还有过去三个月客服工单量。想做一个能说服人的判断，别写成资料堆砌。",
+    goal: "判断该自建、买供应商还是维持现状，给出能拍板的结论",
+    deliverable: "md",
+    audience: "给老板做预算决策，他只有 10 分钟",
+  },
+  {
+    label: "代码改造",
+    raw: "我这个 Node 脚本处理 30 万条订单数据会内存爆掉，想改成流式处理，但不能改现有的命令行参数，输出格式也要完全一致。",
+    goal: "把当前脚本改成流式处理，内存占用稳定在 200MB 以内",
+    deliverable: "code",
+    constraints: ["不改现有命令行参数", "输出格式与现在完全一致"],
+  },
+  {
+    label: "小红书笔记",
+    raw: "给新出的静音机械键盘写一篇小红书笔记，目标人群是程序员，要真实不油腻，带 3 个使用场景。",
+    goal: "写一篇能带来收藏的小红书笔记，不想像广告",
+    deliverable: "copy",
+    audience: "程序员，刷到会停下来看的人",
+    tone: "warm",
+  },
+];
+
+const DEMO = {
+  raw: EXAMPLES[0].raw,
+  goal: "判断该自建、买供应商还是维持现状，给出能直接被拍板的结论",
+  deliverable: "md",
+  audience: "给老板做预算决策，他只有 10 分钟",
+  constraints: ["不超过 1500 字", "只用我给的材料，不额外调研", "必须给明确建议，不能「视情况而定」"],
+  success: ["结论先行，一页能讲完", "关键数字有出处", "写清楚结论在什么条件下会失效"],
+  material: "工单量：2026 年 9-11 月，每月 1.15 万 / 1.32 万 / 1.48 万单；其中约 62% 是重复问题（退换货、物流、发票）。\n供应商 A：28 万/年，按坐席数计价，最快 3 周上线。\n供应商 B：45 万/年，按对话量计价，最快 8 周上线，含定制知识库。\n自建：需 2 名工程师 3 个月，之后每年约 12 万云成本。",
+  noMaterial: false,
+  length: "mid",
+  tone: "pro",
+  avoid: "不要堆砌行业数据\n不要写「赋能」「抓手」这类词",
+  lang: "zh",
+};
+
+</script>
+<script>
+/* =========================================================
+   一稿过 · UI 层（无依赖、无网络）
+   ========================================================= */
+(function () {
+  "use strict";
+
+  var $ = function (sel, root) { return (root || document).querySelector(sel); };
+  var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
+  var esc = function (s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      var map = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+      return map[c];
+    });
+  };
+  var fmtNum = function (n) { return Number(n || 0).toLocaleString("en-US"); };
+  var dateOf = function (ts) {
+    try { return new Date(ts).toLocaleDateString("zh-CN"); } catch (e) { return ""; }
+  };
+
+  /* ---------- 本地存储（file:// 不可用时降级到内存） ---------- */
+  var storage = (function () {
+    var ok = true, mem = {};
+    try { localStorage.setItem("__ygg", "1"); localStorage.removeItem("__ygg"); } catch (e) { ok = false; }
+    return {
+      ok: ok,
+      get: function (key, fallback) {
+        try {
+          var raw = ok ? localStorage.getItem(key) : mem[key];
+          return raw ? JSON.parse(raw) : fallback;
+        } catch (e) { return fallback; }
+      },
+      set: function (key, val) {
+        var raw = JSON.stringify(val);
+        try { if (ok) localStorage.setItem(key, raw); else mem[key] = raw; }
+        catch (e) { ok = false; mem[key] = raw; }
+      }
+    };
+  })();
+
+  var K = { req: "ygg.req.v1", lib: "ygg.lib.v1", prices: "ygg.prices.v1", checks: "ygg.checks.v1", mode: "ygg.mode.v1" };
+
+  function clonePrices(src) {
+    var out = {
+      flash: Object.assign({}, PRICE_PRESETS.flash),
+      pro: Object.assign({}, PRICE_PRESETS.pro)
+    };
+    if (src && src.flash && src.pro) {
+      ["flash", "pro"].forEach(function (k) {
+        ["inMiss", "inCache", "out"].forEach(function (f) {
+          var v = Number(src[k][f]);
+          if (isFinite(v) && v >= 0) out[k][f] = v;
+        });
+      });
+    }
+    return out;
+  }
+
+  var state = {
+    req: normalizeReq(storage.get(K.req, null) || defaultReq()),
+    mode: (function () {
+      var m = storage.get(K.mode, "std");
+      return ["lite", "std", "hard"].indexOf(m) >= 0 ? m : "std";
+    })(),
+    tab: "prompt",
+    library: (function () { var v = storage.get(K.lib, []); return Array.isArray(v) ? v : []; })(),
+    prices: clonePrices(storage.get(K.prices, null)),
+    sim: { priceKey: "pro", peak: false, rounds: 5, out: 900 },
+    checks: storage.get(K.checks, {}) || {},
+    query: "",
+    lastArch: "",
+    suggest: { constraints: [], success: [] }
+  };
+
+  var EL = {
+    raw: $("#raw"), rawCount: $("#raw-count"), examples: $("#examples"), lints: $("#lints"),
+    storageWarn: $("#storage-warn"),
+    ring: $("#ring"), score: $("#score"), scoreLabel: $("#score-label"), scoreNote: $("#score-note"),
+    gapHint: $("#gap-hint"),
+    mTokens: $("#m-tokens"), mMode: $("#m-mode"), mSave: $("#m-save"), mSaveNote: $("#m-save-note"),
+    mCalls: $("#m-calls"), mCallsNote: $("#m-calls-note"), mArch: $("#m-arch"),
+    materialMeta: $("#material-meta"),
+    selDeliverable: $("#sel-deliverable"), selLength: $("#sel-length"), selTone: $("#sel-tone"), selLang: $("#sel-lang"),
+    mode: $("#mode"), modeHint: $("#mode-hint"), promptView: $("#prompt-view"), pTokens: $("#p-tokens"),
+    notes: $("#notes"), whyCount: $("#why-count"),
+    btnCopy: $("#btn-copy"), btnMd: $("#btn-md"), btnSave: $("#btn-save"),
+    btnHelp: $("#btn-help"), btnPrice: $("#btn-price"),
+    dlgHelp: $("#dlg-help"), dlgPrice: $("#dlg-price"),
+    rtComplexity: $("#rt-complexity"), rtVerdict: $("#rt-verdict"), rtTwophase: $("#rt-twophase"),
+    rtSteps: $("#rt-steps"), rtPriceName: $("#rt-price-name"),
+    simPrice: $("#sim-price"), simPeak: $("#sim-peak"),
+    simRounds: $("#sim-rounds"), simRoundsOut: $("#sim-rounds-out"),
+    simOut: $("#sim-out"), simOutOut: $("#sim-out-out"),
+    costBody: $("#cost-body"), costBars: $("#cost-bars"), costNote: $("#cost-note"),
+    checkList: $("#check-list"), retryList: $("#retry-list"),
+    libCount: $("#lib-count"), libSearch: $("#lib-search"), libList: $("#lib-list"),
+    btnExport: $("#btn-export"), btnImport: $("#btn-import"), fileInput: $("#file-input"),
+    btnPriceReset: $("#btn-price-reset"), btnPriceSave: $("#btn-price-save"),
+    toast: $("#toast")
+  };
+
+  /* ---------- 初始化静态控件 ---------- */
+  function populateSelects() {
+    EL.selDeliverable.innerHTML = '<option value="">选择交付形式…</option>' + DELIVERABLES.map(function (d) {
+      return '<option value="' + esc(d.value) + '">' + esc(d.label) + "</option>";
+    }).join("");
+    EL.selLength.innerHTML = LENGTHS.map(function (d) {
+      return '<option value="' + esc(d.value) + '">' + esc(d.label) + "</option>";
+    }).join("");
+    EL.selTone.innerHTML = TONES.map(function (d) {
+      return '<option value="' + esc(d.value) + '">' + esc(d.label) + "</option>";
+    }).join("");
+    EL.selLang.innerHTML = LANGS.map(function (d) {
+      return '<option value="' + esc(d.value) + '">' + esc(d.label) + "</option>";
+    }).join("");
+    EL.selArchetype = $("#sel-archetype");
+    EL.selArchetype.innerHTML = '<option value="">自动识别</option>' + Object.keys(ARCHETYPES).map(function (k) {
+      return '<option value="' + esc(k) + '">' + esc(ARCHETYPES[k].label) + "</option>";
+    }).join("");
+    EL.simPrice.innerHTML = [PRICE_PRESETS.flash, PRICE_PRESETS.pro].map(function (p) {
+      return '<option value="' + esc(p.key) + '">' + esc(p.name) + "</option>";
+    }).join("");
+  }
+
+  function buildExamples() {
+    EL.examples.innerHTML = EXAMPLES.map(function (ex, i) {
+      return '<button class="btn tiny" type="button" data-example="' + i + '">' + esc(ex.label) + "</button>";
+    }).join("");
+  }
+
+  function buildAudienceQuick() {
+    var wrap = $('[data-quick="audience"]');
+    var opts = [
+      { label: "老板拍板", value: "给老板做决策，他只有 10 分钟" },
+      { label: "同事执行", value: "给同事执行，要具体到步骤" },
+      { label: "公开发表", value: "公开文章，读者不认识我" },
+      { label: "自己看", value: "给自己看，别废话" }
+    ];
+    wrap.innerHTML = '<span class="lbl">常用</span>' + opts.map(function (o) {
+      return '<button type="button" data-quick-val="' + esc(o.value) + '">' + esc(o.label) + "</button>";
+    }).join("");
+  }
+
+  /* ---------- 同步 / 渲染 ---------- */
+  function hasContent() {
+    return !!(String(state.req.raw || "").trim() || String(state.req.goal || "").trim());
+  }
+
+  function computeAll() {
+    var req = state.req;
+    var score = scoreRequirement(req);
+    var arch = detectArchetype(req);
+    var has = hasContent();
+    var compiled = has ? compile(req, state.mode) : null;
+    var route = routePlan(req);
+    var cost = compiled ? costEstimate({
+      compiledPromptTokens: compiled.tokens,
+      rawTokens: estimateTokens(req.raw),
+      materialTokens: estimateTokens(req.material),
+      naiveRounds: state.sim.rounds,
+      outTokens: state.sim.out,
+      retry: 1,
+      hitRate: 0.5,
+      priceOverride: state.prices[state.sim.priceKey],
+      peak: state.sim.peak
+    }) : null;
+    return { score: score, arch: arch, compiled: compiled, route: route, cost: cost, has: has };
+  }
+
+  function paintScore(s) {
+    EL.ring.style.setProperty("--p", s.total);
+    EL.ring.style.setProperty("--ring-color", s.total >= 85 ? "var(--green)" : "var(--accent)");
+    EL.score.textContent = String(s.total);
+    EL.scoreLabel.textContent = s.level;
+    if (s.gaps.length) {
+      var names = s.gaps.slice(0, 2).map(function (g) { return g.name; }).join("、");
+      EL.scoreNote.textContent = "还差 " + s.gaps.length + " 项：" + names + (s.gaps.length > 2 ? " 等" : "");
+      EL.gapHint.textContent = "缺 " + s.gaps.length + " 项";
+    } else {
+      EL.scoreNote.textContent = "六项齐了，可以直接编译";
+      EL.gapHint.textContent = "六项齐了";
+    }
+  }
+
+  function paintDims(s) {
+    $$(".dim").forEach(function (node) {
+      var key = node.getAttribute("data-dim");
+      var d = null;
+      for (var i = 0; i < s.dims.length; i++) { if (s.dims[i].key === key) { d = s.dims[i]; break; } }
+      var done = !!(d && d.done);
+      node.classList.toggle("done", done);
+      node.classList.toggle("gap", !done);
+      var st = node.querySelector(".dim-state");
+      if (st) st.textContent = done ? "已填" : "待补";
+    });
+  }
+
+  function paintLints() {
+    var issues = lintRequirement(state.req);
+    if (!issues.length) { EL.lints.innerHTML = ""; return; }
+    EL.lints.innerHTML = issues.slice(0, 5).map(function (i) {
+      var words = i.words && i.words.length
+        ? ' <span class="words">' + i.words.map(esc).join(" / ") + "</span>" : "";
+      return '<div class="lint" data-level="' + esc(i.level) + '"><b>' + esc(i.title) + words + "</b>" +
+        '<div class="detail">' + esc(i.detail) + "</div>" +
+        '<div class="fix">' + esc(i.fix) + "</div></div>";
+    }).join("");
+  }
+
+  function paintSuggestions(archKey) {
+    if (archKey === state.lastArch) return;
+    state.lastArch = archKey;
+    var s = suggestFor(archKey);
+    state.suggest.constraints = s.constraints;
+    state.suggest.success = s.success;
+    paintSuggestRow("constraints", s.constraints);
+    paintSuggestRow("success", s.success);
+  }
+  function paintSuggestRow(field, list) {
+    var wrap = $('[data-suggest="' + field + '"]');
+    if (!wrap) return;
+    var have = state.req[field] || [];
+    var rest = list.filter(function (v) { return have.indexOf(v) < 0; });
+    if (!rest.length) { wrap.innerHTML = '<span class="lbl">建议已全部采用</span>'; return; }
+    wrap.innerHTML = '<span class="lbl">建议</span>' + rest.map(function (v) {
+      return '<button type="button" data-suggest-add="' + field + '" data-val="' + esc(v) + '">' + esc(v) + "</button>";
+    }).join("");
+  }
+
+  function highlight(text) {
+    return text.split("\n").map(function (line) {
+      if (!line.trim()) return '<div class="ln gap"></div>';
+      if (/^#\s/.test(line)) return '<div class="ln h">' + esc(line.replace(/^#\s*/, "")) + "</div>";
+      var m = line.match(/^(-\s\[ \]\s|-\s|\d+\.\s)([\s\S]*)$/);
+      if (m) {
+        var isCheck = m[1].indexOf("[ ]") >= 0;
+        return '<div class="ln ' + (isCheck ? "check" : "li") + '"><span class="mark">' + esc(m[1].trim()) + "</span>" + esc(m[2]) + "</div>";
+      }
+      return '<div class="ln">' + esc(line) + "</div>";
+    }).join("");
+  }
+
+  function emptyPromptHTML() {
+    return '<div class="empty"><div class="glyph">稿</div><div class="big">先写一句需求</div>' +
+      "<p>左边贴一段，哪怕语无伦次。这里会实时出现编译后的提示词、该用哪档模型，以及这笔账。</p></div>";
+  }
+
+  function setToolsEnabled(on) {
+    [EL.btnCopy, EL.btnMd, EL.btnSave].forEach(function (b) { if (b) b.disabled = !on; });
+  }
+
+  function paintPrompt(c) {
+    if (!c) {
+      EL.promptView.innerHTML = emptyPromptHTML();
+      EL.pTokens.textContent = "0";
+      EL.mArch.textContent = "—";
+      EL.notes.innerHTML = "";
+      EL.whyCount.textContent = "0";
+      EL.modeHint.textContent = MODE_HINTS[state.mode];
+      setToolsEnabled(false);
+      return;
+    }
+    setToolsEnabled(true);
+    EL.promptView.innerHTML = highlight(c.prompt);
+    EL.pTokens.textContent = String(c.tokens);
+    EL.mArch.textContent = c.archetypeLabel;
+    EL.notes.innerHTML = c.notes.map(function (n) { return "<li>" + esc(n) + "</li>"; }).join("");
+    EL.whyCount.textContent = String(c.notes.length);
+    EL.modeHint.textContent = MODE_HINTS[state.mode];
+  }
+
+  function paintMetrics(res) {
+    EL.mTokens.textContent = res.compiled ? String(res.compiled.tokens) : "0";
+    EL.mMode.textContent = MODE_LABELS[state.mode];
+    if (res.cost && res.cost.savingPct > 0) {
+      EL.mSave.innerHTML = res.cost.savingPct + "<small>%</small>";
+      EL.mSaveNote.textContent = "按 " + (state.prices[state.sim.priceKey].name || "旗舰档") + " 测算";
+    } else if (res.cost) {
+      EL.mSave.textContent = "不省";
+      EL.mSaveNote.textContent = "轮次差太小，编译买的是保险";
+    } else {
+      EL.mSave.textContent = "—";
+      EL.mSaveNote.textContent = "比裸问省下来的比例";
+    }
+    if (!res.has) {
+      EL.mCalls.textContent = "—";
+      EL.mCallsNote.textContent = "先写需求再判断";
+      return;
+    }
+    var flagCalls = res.route.steps.filter(function (s) { return s.tier === "flag"; }).length;
+    EL.mCalls.innerHTML = flagCalls + "<small>次</small>";
+    EL.mCallsNote.textContent = flagCalls === 0
+      ? "这题不必用旗舰档"
+      : "其余 " + (res.route.steps.length - flagCalls) + " 步交给轻量档";
+  }
+
+  function paintRoute(res) {
+    var r = res.route;
+    if (!res.has) {
+      EL.rtComplexity.textContent = "任务量级：待判断";
+      EL.rtVerdict.textContent = "先在左边写一句需求，这里会给出「谁起草、谁定稿、大概多少钱」。";
+      EL.rtTwophase.innerHTML = "";
+      EL.rtSteps.innerHTML = '<div class="empty" style="min-height:110px"><div class="big">还没有可排的活</div><p>写一句需求后，路由与成本会实时出现。</p></div>';
+      EL.rtPriceName.textContent = "";
+      EL.costBody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--muted);font-family:var(--sans);padding:22px 0">先写需求，这里开始算账</td></tr>';
+      EL.costBars.innerHTML = "";
+      EL.costNote.textContent = "";
+      return;
+    }
+    EL.rtComplexity.textContent = "任务量级：" + r.complexityLabel + " · " + r.archetypeLabel;
+    EL.rtVerdict.textContent = r.verdict;
+    EL.rtTwophase.innerHTML = r.twoPhase
+      ? '<div class="two-phase"><b>两段式更省：</b>先让旗舰出一页提纲（约 300 tokens）确认方向，再产出全文。方向错一次，比提纲贵得多。</div>'
+      : "";
+    EL.rtSteps.innerHTML = r.steps.map(function (s) {
+      return '<div class="step"><span class="tier ' + s.tier + '">' + (s.tier === "flag" ? "旗舰" : "轻量") + "</span>" +
+        '<div><div class="step-name">' + esc(s.name) + '<span class="budget">' + esc(s.budget) + "</span></div>" +
+        '<div class="step-detail">' + esc(s.detail) + "</div></div></div>";
+    }).join("");
+
+    var price = state.prices[state.sim.priceKey];
+    EL.rtPriceName.textContent = (price.name || "旗舰档") + (state.sim.peak ? " · 高峰" : " · 闲时");
+    EL.simPrice.value = state.sim.priceKey;
+    EL.simPeak.checked = !!state.sim.peak;
+    EL.simRounds.value = String(state.sim.rounds);
+    EL.simRoundsOut.textContent = String(state.sim.rounds);
+    EL.simOut.value = String(state.sim.out);
+    EL.simOutOut.textContent = String(state.sim.out);
+
+    if (!res.cost) {
+      EL.costBody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--muted);font-family:var(--sans);padding:22px 0">先在上面写一句需求，这里开始算账</td></tr>';
+      EL.costBars.innerHTML = "";
+      EL.costNote.textContent = "";
+      return;
+    }
+    var rows = res.cost.rows;
+    var naive = rows[0].cost || 1;
+    EL.costBody.innerHTML = rows.map(function (row, i) {
+      var diff = Math.round((1 - row.cost / naive) * 100);
+      var save = i === 0 ? "" : (diff >= 0
+        ? ' <span class="save">省 ' + diff + "%</span>"
+        : ' <span class="save over">多 ' + Math.abs(diff) + "%</span>");
+      return "<tr" + (i === 1 ? ' class="hi"' : "") + "><td>" + esc(row.label) + save + "</td>" +
+        "<td>" + fmtNum(row.input) + "</td><td>" + fmtNum(row.output) + "</td>" +
+        '<td><span class="yuan">¥' + formatYuan(row.cost) + "</span></td></tr>";
+    }).join("");
+    var shortLabels = { naive: "裸问", one: "编译后", retry: "+ 1 次纠偏" };
+    var maxCost = rows.reduce(function (m, r) { return Math.max(m, r.cost); }, 0) || 1;
+    EL.costBars.innerHTML = rows.map(function (row) {
+      var pct = Math.max(2, Math.round(row.cost / maxCost * 100));
+      return '<div class="bar-row' + (row.key === "naive" ? " naive" : "") + '"><span>' +
+        esc(shortLabels[row.key] || row.label) + '</span><div class="bar"><i style="width:' + pct + '%"></i></div>' +
+        '<span class="val">¥' + formatYuan(row.cost) + "</span></div>";
+    }).join("");
+    EL.costNote.textContent = res.cost.note + " 当前按「" + (price.name || "旗舰档") + "」" + (state.sim.peak ? "高峰价" : "闲时价") + "计算，缓存命中率按 50% 估算。";
+  }
+
+  function paintCheck() {
+    if (!hasContent()) {
+      EL.checkList.innerHTML = '<div class="lib-empty">写完需求后，这里会出现验收清单和返工话术。<br>清单来自你的「验收标准」+ 该任务类型的通用门槛。</div>';
+      EL.retryList.innerHTML = "";
+      return;
+    }
+    var items = acceptanceItems(state.req);
+    EL.checkList.innerHTML = items.map(function (t) {
+      var checked = !!state.checks[t];
+      return '<label class="check-item' + (checked ? " checked" : "") + '">' +
+        '<input type="checkbox" data-check="' + esc(t) + '"' + (checked ? " checked" : "") + ">" +
+        "<span>" + esc(t) + "</span></label>";
+    }).join("");
+    var scripts = retryScripts(state.req);
+    EL.retryList.innerHTML = scripts.map(function (s) {
+      return '<div class="retry-item"><div class="rt"><b>' + esc(s.label) + "</b>" +
+        '<button class="btn tiny" type="button" data-copy-text="' + esc(s.text) + '">复制</button></div>' +
+        "<p>" + esc(s.text) + "</p></div>";
+    }).join("");
+  }
+
+  function paintLibrary() {
+    var q = state.query.trim().toLowerCase();
+    var items = state.library.filter(function (it) {
+      if (!q) return true;
+      var hay = [it.title || "", it.archetype || "", it.mode || "", it.prompt || ""].join(" ").toLowerCase();
+      return hay.indexOf(q) >= 0;
+    });
+    if (EL.libCount) {
+      EL.libCount.textContent = String(state.library.length);
+      EL.libCount.hidden = state.library.length === 0;
+    }
+    if (!items.length) {
+      EL.libList.innerHTML = '<div class="lib-empty">' + (state.library.length
+        ? "没有匹配的提示词。"
+        : "库还是空的。<br>编译好一条之后，点「存进库」，它就会留在这里，下次改两个字就能复用。") + "</div>";
+      return;
+    }
+    EL.libList.innerHTML = items.map(function (it) {
+      var modeLabel = MODE_LABELS[it.mode] || it.mode || "";
+      return '<div class="lib-item"><div class="lt"><b>' + esc(it.title || "未命名") + "</b></div>" +
+        '<div class="meta"><span>' + esc(modeLabel) + "</span><span>" + esc(it.archetype || "") +
+        "</span><span>≈" + esc(it.tokens || 0) + " tokens</span><span>" + esc(dateOf(it.createdAt)) + "</span></div>" +
+        '<div class="acts"><button class="btn tiny" type="button" data-lib-load="' + esc(it.id) + '">载入</button>' +
+        '<button class="btn tiny" type="button" data-lib-copy="' + esc(it.id) + '">复制</button>' +
+        '<button class="btn tiny" type="button" data-lib-del="' + esc(it.id) + '">删除</button></div></div>';
+    }).join("");
+  }
+
+  function paintRawMeta() {
+    EL.rawCount.textContent = charLen(state.req.raw) + " 字";
+    var t = estimateTokens(state.req.material);
+    if (!String(state.req.material || "").trim()) {
+      EL.materialMeta.innerHTML = state.req.noMaterial ? "没材料，按常识写" : "还没贴材料";
+      return;
+    }
+    EL.materialMeta.innerHTML = "≈ " + t + " tokens" + (t > 2000 ? ' <span class="donot">偏长，建议只贴相关段落</span>' : "");
+  }
+
+  function renderTags(field) {
+    var wrap = $('[data-tags="' + field + '"]');
+    if (!wrap) return;
+    wrap.innerHTML = (state.req[field] || []).map(function (t, i) {
+      return '<span class="tag"><span>' + esc(t) + '</span><button type="button" data-del-tag="' + field +
+        '" data-i="' + i + '" aria-label="删除">×</button></span>';
+    }).join("");
+  }
+
+  function renderAll() {
+    var res = computeAll();
+    paintScore(res.score);
+    paintDims(res.score);
+    paintLints();
+    paintSuggestions(res.arch.key);
+    paintPrompt(res.compiled);
+    paintMetrics(res);
+    paintRoute(res);
+    paintCheck();
+    paintRawMeta();
+    if (state.tab === "lib") paintLibrary();
+    saveSoon();
+  }
+
+  function syncInputs() {
+    var r = state.req;
+    EL.raw.value = r.raw || "";
+    $('[data-field="goal"]').value = r.goal || "";
+    $('[data-field="deliverable"]').value = r.deliverable || "";
+    $('[data-field="audience"]').value = r.audience || "";
+    $('[data-field="material"]').value = r.material || "";
+    $('[data-field="length"]').value = r.length || "mid";
+    $('[data-field="tone"]').value = r.tone || "concise";
+    $('[data-field="lang"]').value = r.lang || "zh";
+    $('[data-field="archetype"]').value = r.archetype || "";
+    $('[data-field="avoid"]').value = r.avoid || "";
+    $('[data-field="noMaterial"]').checked = !!r.noMaterial;
+    renderTags("constraints");
+    renderTags("success");
+  }
+
+  /* ---------- 保存 ---------- */
+  var saveTimer = null;
+  function saveSoon() {
+    if (state.persistOff) return;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(function () {
+      storage.set(K.req, state.req);
+      storage.set(K.checks, state.checks);
+    }, 350);
+  }
+  function saveLibrary() { storage.set(K.lib, state.library); }
+  function savePrices() { storage.set(K.prices, state.prices); }
+
+  /* ---------- 动作 ---------- */
+  var toastTimer = null;
+  function toast(msg) {
+    EL.toast.textContent = msg;
+    EL.toast.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { EL.toast.classList.remove("show"); }, 1900);
+  }
+
+  function copyText(text) {
+    var done = function (ok) { toast(ok ? "已复制，去粘给模型吧" : "复制失败，请手动选中复制"); };
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(fallbackCopy(text)); });
+        return;
+      }
+    } catch (e) { /* fall through */ }
+    done(fallbackCopy(text));
+  }
+  function fallbackCopy(text) {
+    try {
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.left = "-9999px";
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok;
+    } catch (e) { return false; }
+  }
+
+  function currentCompiled() {
+    return hasContent() ? compile(state.req, state.mode) : null;
+  }
+
+  function doCopy() {
+    var c = currentCompiled();
+    if (!c) { toast("先写一句需求"); return; }
+    copyText(c.prompt);
+  }
+
+  function doSave() {
+    var c = currentCompiled();
+    if (!c) { toast("先写一句需求"); return; }
+    var title = String(state.req.goal || state.req.raw || "").trim().slice(0, 60) || "未命名提示词";
+    state.library.unshift({
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      title: title,
+      createdAt: Date.now(),
+      mode: state.mode,
+      archetype: c.archetypeLabel,
+      tokens: c.tokens,
+      prompt: c.prompt,
+      req: JSON.parse(JSON.stringify(state.req))
+    });
+    if (state.library.length > 100) state.library = state.library.slice(0, 100);
+    saveLibrary();
+    paintLibrary();
+    toast("已存进库，下次改两个字就能复用");
+  }
+
+  function doDownload() {
+    var c = currentCompiled();
+    if (!c) { toast("先写一句需求"); return; }
+    var name = "提示词-" + (state.req.goal || "草稿").replace(/[\\/:*?"<>|\s]+/g, "-").slice(0, 24) + ".md";
+    try {
+      var blob = new Blob([c.prompt + "\n"], { type: "text/markdown;charset=utf-8" });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url; a.download = name;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1200);
+      toast("已导出 " + name);
+    } catch (e) { toast("导出失败，请用复制"); }
+  }
+
+  function addTag(field, value) {
+    var v = String(value || "").trim();
+    if (!v) return;
+    if (state.req[field].indexOf(v) < 0) state.req[field].push(v);
+    renderTags(field);
+    paintSuggestRow(field, state.suggest[field] || []);
+    renderAll();
+  }
+
+  function setTab(name) {
+    state.tab = name;
+    $$(".tab").forEach(function (t) {
+      var on = t.getAttribute("data-tab") === name;
+      t.classList.toggle("active", on);
+      t.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    $$(".panel").forEach(function (p) {
+      p.classList.toggle("hidden", p.id !== "panel-" + name);
+    });
+    if (name === "lib") paintLibrary();
+    if (name === "check") paintCheck();
+  }
+
+  function setMode(mode) {
+    state.mode = mode;
+    storage.set(K.mode, mode);
+    $$("#mode button").forEach(function (b) { b.classList.toggle("active", b.getAttribute("data-mode") === mode); });
+    renderAll();
+  }
+
+  function loadReq(req, silent) {
+    state.req = normalizeReq(req);
+    state.checks = {};
+    syncInputs();
+    state.lastArch = "";
+    renderAll();
+    if (!silent) toast("已载入");
+  }
+
+  /* ---------- 事件 ---------- */
+  var lastTrigger = null;
+  function bindEvents() {
+    EL.raw.addEventListener("input", function () {
+      state.req.raw = EL.raw.value;
+      renderAll();
+    });
+
+    $$("[data-field]").forEach(function (node) {
+      var field = node.getAttribute("data-field");
+      var handler = function () {
+        if (node.type === "checkbox") state.req[field] = node.checked;
+        else state.req[field] = node.value;
+        renderAll();
+      };
+      if (node.tagName === "SELECT" || node.type === "checkbox") node.addEventListener("change", handler);
+      else node.addEventListener("input", handler);
+    });
+
+    $$("[data-tag-input]").forEach(function (node) {
+      var field = node.getAttribute("data-tag-input");
+      node.addEventListener("keydown", function (e) {
+        if (e.key !== "Enter") return;
+        if (e.isComposing) return;
+        e.preventDefault();
+        addTag(field, node.value);
+        node.value = "";
+      });
+      node.addEventListener("blur", function () {
+        if (node.value.trim()) { addTag(field, node.value); node.value = ""; }
+      });
+    });
+
+    EL.mode.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-mode]");
+      if (b) setMode(b.getAttribute("data-mode"));
+    });
+
+    $$(".tab").forEach(function (t) {
+      t.addEventListener("click", function () { setTab(t.getAttribute("data-tab")); });
+    });
+
+    EL.btnCopy.addEventListener("click", doCopy);
+    EL.btnMd.addEventListener("click", doDownload);
+    EL.btnSave.addEventListener("click", doSave);
+
+    EL.btnHelp.addEventListener("click", function () { lastTrigger = EL.btnHelp; EL.dlgHelp.showModal(); EL.dlgHelp.focus(); });
+    EL.btnPrice.addEventListener("click", function () { lastTrigger = EL.btnPrice; fillPriceInputs(state.prices); EL.dlgPrice.showModal(); EL.dlgPrice.focus(); });
+    [EL.dlgHelp, EL.dlgPrice].forEach(function (d) {
+      d.addEventListener("close", function () { if (lastTrigger) lastTrigger.focus(); });
+    });
+    $$("[data-close]").forEach(function (b) {
+      b.addEventListener("click", function () { var d = b.closest("dialog"); if (d) d.close(); });
+    });
+    [EL.dlgHelp, EL.dlgPrice].forEach(function (d) {
+      d.addEventListener("click", function (e) { if (e.target === d) d.close(); });
+    });
+
+    EL.btnPriceSave.addEventListener("click", function () {
+      var next = {};
+      var ok = true;
+      ["flash", "pro"].forEach(function (k) {
+        next[k] = Object.assign({}, state.prices[k], { key: k, name: PRICE_PRESETS[k].name });
+        ["inMiss", "inCache", "out"].forEach(function (f) {
+          var input = $("#pf-" + k + "-" + (f === "inMiss" ? "in" : f === "inCache" ? "cache" : "out"));
+          var rawValue = String(input.value).trim();
+          var v = Number(rawValue);
+          if (rawValue === "" || !isFinite(v) || v < 0) ok = false; else next[k][f] = v;
+        });
+      });
+      if (!ok) { toast("价格要填不小于 0 的数字"); return; }
+      state.prices = next;
+      savePrices();
+      EL.dlgPrice.close();
+      renderAll();
+      toast("价格已更新");
+    });
+    EL.btnPriceReset.addEventListener("click", function () {
+      fillPriceInputs(clonePrices(null));
+      toast("已填入默认价，点保存生效");
+    });
+
+    EL.simPrice.addEventListener("change", function () {
+      state.sim.priceKey = EL.simPrice.value;
+      renderAll();
+    });
+    EL.simPeak.addEventListener("change", function () {
+      state.sim.peak = EL.simPeak.checked;
+      renderAll();
+    });
+    function refreshBudget() {
+      var res = computeAll();
+      paintMetrics(res);
+      paintRoute(res);
+    }
+    EL.simRounds.addEventListener("input", function () {
+      state.sim.rounds = Number(EL.simRounds.value);
+      EL.simRoundsOut.textContent = EL.simRounds.value;
+      refreshBudget();
+    });
+    EL.simOut.addEventListener("input", function () {
+      state.sim.out = Number(EL.simOut.value);
+      EL.simOutOut.textContent = EL.simOut.value;
+      refreshBudget();
+    });
+
+    EL.libSearch.addEventListener("input", function () {
+      state.query = EL.libSearch.value;
+      paintLibrary();
+    });
+    EL.btnExport.addEventListener("click", function () {
+      if (!state.library.length) { toast("库还是空的"); return; }
+      try {
+        var blob = new Blob([JSON.stringify({ app: "一稿过", version: 1, items: state.library }, null, 2)], { type: "application/json" });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement("a");
+        a.href = url; a.download = "一稿过-提示词库.json";
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1200);
+        toast("已导出 " + state.library.length + " 条");
+      } catch (e) { toast("导出失败"); }
+    });
+    EL.btnImport.addEventListener("click", function () { EL.fileInput.click(); });
+    EL.fileInput.addEventListener("change", function () {
+      var file = EL.fileInput.files && EL.fileInput.files[0];
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function () {
+        try {
+          var data = JSON.parse(String(reader.result));
+          var items = Array.isArray(data) ? data : data.items;
+          if (!Array.isArray(items)) throw new Error("bad");
+          var added = 0;
+          items.forEach(function (it) {
+            if (!it || !it.prompt) return;
+            var dup = state.library.some(function (x) { return x.prompt === it.prompt; });
+            if (dup) return;
+            it.id = it.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+            state.library.unshift(it);
+            added++;
+          });
+          if (state.library.length > 200) state.library = state.library.slice(0, 200);
+          saveLibrary();
+          paintLibrary();
+          toast(added ? "导入了 " + added + " 条" : "没有新条目（可能重复）");
+        } catch (e) { toast("这个文件读不了"); }
+        EL.fileInput.value = "";
+      };
+      reader.readAsText(file);
+    });
+
+    document.addEventListener("click", function (e) {
+      var el = e.target;
+      if (!el || !el.closest) return;
+      var quick = el.closest("[data-quick-val]");
+      if (quick) {
+        state.req.audience = quick.getAttribute("data-quick-val");
+        $('[data-field="audience"]').value = state.req.audience;
+        renderAll();
+        return;
+      }
+      var sug = el.closest("[data-suggest-add]");
+      if (sug) { addTag(sug.getAttribute("data-suggest-add"), sug.getAttribute("data-val")); return; }
+      var del = el.closest("[data-del-tag]");
+      if (del) {
+        var field = del.getAttribute("data-del-tag");
+        var i = Number(del.getAttribute("data-i"));
+        state.req[field].splice(i, 1);
+        renderTags(field);
+        paintSuggestRow(field, state.suggest[field] || []);
+        renderAll();
+        return;
+      }
+      var ex = el.closest("[data-example]");
+      if (ex) {
+        var idx = Number(ex.getAttribute("data-example"));
+        var src = EXAMPLES[idx] || {};
+        var req = defaultReq();
+        ["raw", "goal", "deliverable", "audience", "length", "tone", "lang"].forEach(function (f) {
+          if (src[f]) req[f] = src[f];
+        });
+        if (src.constraints) req.constraints = src.constraints.slice();
+        if (src.success) req.success = src.success.slice();
+        loadReq(req, true);
+        EL.raw.focus();
+        toast("已载入示例：第 02 步还缺几项，补上会更准");
+        return;
+      }
+      var copyBtn = el.closest("[data-copy-text]");
+      if (copyBtn) { copyText(copyBtn.getAttribute("data-copy-text")); return; }
+      var load = el.closest("[data-lib-load]");
+      if (load) {
+        var found = findLib(load.getAttribute("data-lib-load"));
+        if (found) { loadReq(found.req || defaultReq()); setMode(found.mode || "std"); setTab("prompt"); }
+        return;
+      }
+      var copyLib = el.closest("[data-lib-copy]");
+      if (copyLib) {
+        var f2 = findLib(copyLib.getAttribute("data-lib-copy"));
+        if (f2) copyText(f2.prompt);
+        return;
+      }
+      var delLib = el.closest("[data-lib-del]");
+      if (delLib) {
+        if (!window.confirm("删除这条提示词？删了就找不回来了。")) return;
+        state.library = state.library.filter(function (x) { return x.id !== delLib.getAttribute("data-lib-del"); });
+        saveLibrary();
+        paintLibrary();
+        toast("已删除");
+        return;
+      }
+    });
+
+    document.addEventListener("change", function (e) {
+      var box = e.target.closest ? e.target.closest("[data-check]") : null;
+      if (!box) return;
+      var key = box.getAttribute("data-check");
+      state.checks[key] = box.checked;
+      var label = box.closest(".check-item");
+      if (label) label.classList.toggle("checked", box.checked);
+      saveSoon();
+    });
+
+    document.addEventListener("keydown", function (e) {
+      var meta = e.metaKey || e.ctrlKey;
+      if (!meta) return;
+      if (e.key === "Enter") { e.preventDefault(); doCopy(); }
+      else if (String(e.key).toLowerCase() === "s") { e.preventDefault(); doSave(); }
+    });
+  }
+
+  function findLib(id) {
+    for (var i = 0; i < state.library.length; i++) if (state.library[i].id === id) return state.library[i];
+    return null;
+  }
+
+  function fillPriceInputs(p) {
+    var pairs = [["inMiss", "in"], ["inCache", "cache"], ["out", "out"]];
+    ["flash", "pro"].forEach(function (k) {
+      pairs.forEach(function (pair) {
+        var input = $("#pf-" + k + "-" + pair[1]);
+        if (input) input.value = String(p[k][pair[0]]);
+      });
+    });
+  }
+
+  /* ---------- 启动 ---------- */
+  function boot() {
+    if (!storage.ok) EL.storageWarn.classList.add("show");
+    populateSelects();
+    buildExamples();
+    buildAudienceQuick();
+
+    var params = new URLSearchParams(location.search);
+    if (params.get("demo")) {
+      state.req = normalizeReq(DEMO);
+      state.mode = "std";
+      state.persistOff = true;
+    }
+    syncInputs();
+    bindEvents();
+    setMode(state.mode);
+    setTab(params.get("tab") || "prompt");
+    renderAll();
+    paintLibrary();
+    if (params.get("demo")) { EL.raw.focus(); }
+  }
+
+  boot();
+})();
+
+</script>
+</body>
+</html>
